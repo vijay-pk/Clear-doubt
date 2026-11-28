@@ -53,13 +53,71 @@ describe("mandatory approval workflow", () => {
     expect(draft.status).toBe("REJECTED");
   });
 
-  it("12. regenerate rebuilds a pending draft", async () => {
-    const { draftId } = await studentDoubt("a12@test.local", "Regenerate this");
+  it("12. the removed regenerate route no longer exists", async () => {
+    const { draftId } = await studentDoubt("a12@test.local", "No regenerate");
     const { a: admin, csrf } = await loginAsAdmin();
-    await admin.post(`/api/admin/drafts/${draftId}/regenerate`).set("X-CSRF-Token", csrf).send({});
+    const res = await admin.post(`/api/admin/drafts/${draftId}/regenerate`).set("X-CSRF-Token", csrf).send({});
+    expect(res.status).toBe(404);
+  });
+
+  it("save draft persists the admin answer without sending, keeping the question", async () => {
+    const { doubtId, draftId } = await studentDoubt("sv@test.local", "Save my draft");
+    const { a: admin, csrf } = await loginAsAdmin();
+    const res = await admin.post(`/api/admin/drafts/${draftId}/save`).set("X-CSRF-Token", csrf).send({ editedText: "My own answer in progress." });
+    expect(res.status).toBe(200);
     await runDueJobs();
+
     const draft = await prisma.responseDraft.findUniqueOrThrow({ where: { id: draftId } });
-    expect(draft.status).toBe("PENDING_APPROVAL");
+    expect(draft.editedText).toBe("My own answer in progress.");
+    expect(draft.status).toBe("PENDING_APPROVAL"); // not sent
+    expect(draft.answerText).toBeTruthy(); // original AI draft untouched
+    expect(await prisma.doubtMessage.count({ where: { sender: "TUTOR", doubtId } })).toBe(0);
+    // original student question still present
+    expect(await prisma.doubtMessage.findUnique({ where: { id: draft.questionMessageId } })).toBeTruthy();
+  });
+
+  it("enhance improves the admin text (preserves it) and never changes the question", async () => {
+    const { draftId } = await studentDoubt("en@test.local", "Enhance me");
+    const { a: admin, csrf } = await loginAsAdmin();
+    const before = await prisma.responseDraft.findUniqueOrThrow({ where: { id: draftId } });
+    const res = await admin.post(`/api/admin/drafts/${draftId}/enhance`).set("X-CSRF-Token", csrf).send({ text: "supply  goes   up price down" });
+    expect(res.status).toBe(200);
+    // mock enhancer keeps the original words
+    expect(res.body.enhanced).toContain("supply");
+    expect(res.body.enhanced).toContain("price down");
+    // enhance does not persist or change the question/draft
+    const after = await prisma.responseDraft.findUniqueOrThrow({ where: { id: draftId } });
+    expect(after.editedText).toBe(before.editedText);
+    expect(after.questionMessageId).toBe(before.questionMessageId);
+  });
+
+  it("enhance with empty text is rejected (never calls the model empty)", async () => {
+    const { draftId } = await studentDoubt("en2@test.local", "Empty enhance");
+    const { a: admin, csrf } = await loginAsAdmin();
+    const res = await admin.post(`/api/admin/drafts/${draftId}/enhance`).set("X-CSRF-Token", csrf).send({ text: "   " });
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe("empty_answer");
+  });
+
+  it("approve sends the exact saved/edited text and keeps the question in history", async () => {
+    const { doubtId, draftId } = await studentDoubt("ex@test.local", "Exact send");
+    const { a: admin, csrf } = await loginAsAdmin();
+    await admin.post(`/api/admin/drafts/${draftId}/save`).set("X-CSRF-Token", csrf).send({ editedText: "Final tutored answer." });
+    await admin.post(`/api/admin/drafts/${draftId}/approve`).set("X-CSRF-Token", csrf).send({ editedText: "Final tutored answer." });
+    await runDueJobs();
+    const doubt = await prisma.doubt.findUniqueOrThrow({ where: { id: doubtId }, include: { messages: true } });
+    expect(doubt.messages.find((m) => m.sender === "TUTOR")?.body).toBe("Final tutored answer.");
+    const draft = await prisma.responseDraft.findUniqueOrThrow({ where: { id: draftId } });
+    expect(await prisma.doubtMessage.findUnique({ where: { id: draft.questionMessageId } })).toBeTruthy();
+  });
+
+  it("a student cannot save, enhance or approve a draft", async () => {
+    const { draftId } = await studentDoubt("secu@test.local", "No access");
+    const { a, csrf } = await (await import("./helpers.js")).loginAsStudent("secu2@test.local");
+    for (const path of ["save", "enhance", "approve"]) {
+      const res = await a.post(`/api/admin/drafts/${draftId}/${path}`).set("X-CSRF-Token", csrf).send({ editedText: "x", text: "x" });
+      expect(res.status).toBe(403);
+    }
   });
 
   it("request more details sends a clarification and leaves the doubt awaiting the student", async () => {

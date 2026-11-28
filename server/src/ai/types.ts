@@ -40,6 +40,20 @@ export interface AnswerResult {
   usage?: { promptTokens: number; completionTokens: number };
 }
 
+// Admin writes an answer; the AI improves (edits) it — never answers afresh.
+export interface EnhanceRequest {
+  question: string; // the original student question (context only; never changed)
+  draftText: string; // the admin's own answer to improve
+  context: RetrievedChunk[]; // course material, supporting context only
+  history?: ConversationTurn[];
+}
+
+export interface EnhanceResult {
+  text: string;
+  model: string;
+  usage?: { promptTokens: number; completionTokens: number };
+}
+
 export interface VisionRequest {
   imageBase64: string;
   mimeType: string;
@@ -54,5 +68,6 @@ export interface VisionResult {
 
 export interface AIProvider {
   generateAnswer(req: AnswerRequest): Promise<AnswerResult>;
+  enhanceAnswer(req: EnhanceRequest): Promise<EnhanceResult>;
   readImage(req: VisionRequest): Promise<VisionResult>;
 }

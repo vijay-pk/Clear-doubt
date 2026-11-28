@@ -2,7 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../../db/prisma.js";
 import { asyncHandler } from "../../http/helpers.js";
-import { approveDraft, rejectDraft, regenerateDraft, requestMoreDetails } from "../../responses/approvalService.js";
+import { approveDraft, rejectDraft, saveDraftText, enhanceDraft, requestMoreDetails } from "../../responses/approvalService.js";
 import { promoteDraft } from "../../responses/approvedAnswerService.js";
 import { notFound } from "../../lib/errors.js";
 
@@ -65,11 +65,23 @@ draftsRouter.post(
   }),
 );
 
+// Save the admin's working answer (does not send).
 draftsRouter.post(
-  "/drafts/:id/regenerate",
+  "/drafts/:id/save",
   asyncHandler(async (req, res) => {
-    await regenerateDraft(String(req.params.id), req.user!.id);
+    const { editedText } = z.object({ editedText: z.string().max(8000) }).parse(req.body ?? {});
+    await saveDraftText(String(req.params.id), req.user!.id, editedText);
     res.json({ ok: true });
+  }),
+);
+
+// Improve the admin's typed answer with AI (returns enhanced text; does not save/send).
+draftsRouter.post(
+  "/drafts/:id/enhance",
+  asyncHandler(async (req, res) => {
+    const { text } = z.object({ text: z.string().max(8000) }).parse(req.body ?? {});
+    const enhanced = await enhanceDraft(String(req.params.id), req.user!.id, text);
+    res.json({ enhanced });
   }),
 );
 

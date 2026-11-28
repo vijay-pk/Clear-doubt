@@ -2,6 +2,7 @@ import type { ResponseDraft } from "@prisma/client";
 import { prisma } from "../db/prisma.js";
 import { getSettings, type PlatformSettings } from "../settings/settingsService.js";
 import { searchApproved } from "../retrieval/approvedSearch.js";
+import { enhanceDraftAnswer } from "./draftService.js";
 import { enqueue } from "../jobs/queue.js";
 import { writeAudit } from "../audit/audit.js";
 import { badRequest, notFound } from "../lib/errors.js";
@@ -99,11 +100,24 @@ export async function rejectDraft(draftId: string, adminId: string, reason?: str
   await writeAudit({ actorId: adminId, action: "draft.reject", entityType: "ResponseDraft", entityId: draftId, meta: { reason } });
 }
 
-export async function regenerateDraft(draftId: string, adminId: string) {
+// Save the admin's working answer (into editedText) without sending. The original
+// AI draft (answerText) and the student question are never touched.
+export async function saveDraftText(draftId: string, adminId: string, editedText: string) {
   const draft = await loadPending(draftId);
-  await prisma.responseDraft.update({ where: { id: draft.id }, data: { status: "DRAFTING" } });
-  await writeAudit({ actorId: adminId, action: "draft.regenerate", entityType: "ResponseDraft", entityId: draftId });
-  await enqueue("generateAnswer", { questionMessageId: draft.questionMessageId }, { dedupeKey: `gen:${draft.questionMessageId}` });
+  await prisma.responseDraft.update({
+    where: { id: draft.id },
+    data: { editedText: editedText.trim() || null },
+  });
+  await writeAudit({ actorId: adminId, action: "draft.save", entityType: "ResponseDraft", entityId: draftId });
+}
+
+// Improve the admin's typed answer with AI. Returns the enhanced text (not saved),
+// so the admin can edit it further before saving or approving.
+export async function enhanceDraft(draftId: string, adminId: string, text: string): Promise<string> {
+  const draft = await loadPending(draftId);
+  const enhanced = await enhanceDraftAnswer(draft.questionMessageId, text);
+  await writeAudit({ actorId: adminId, action: "draft.enhance", entityType: "ResponseDraft", entityId: draftId });
+  return enhanced;
 }
 
 // Send a "please share more details" request to the student instead of an answer.

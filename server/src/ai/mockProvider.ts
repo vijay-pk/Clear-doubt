@@ -1,4 +1,4 @@
-import type { AIProvider, AnswerRequest, AnswerResult, VisionRequest, VisionResult } from "./types.js";
+import type { AIProvider, AnswerRequest, AnswerResult, EnhanceRequest, EnhanceResult, VisionRequest, VisionResult } from "./types.js";
 
 // Deterministic provider for tests and offline dev. No network.
 export class MockAIProvider implements AIProvider {
@@ -38,6 +38,13 @@ export class MockAIProvider implements AIProvider {
       citations,
       model: "mock",
     };
+  }
+
+  // Deterministic "enhancement": tidy whitespace and mark it, keeping every word
+  // of the admin's text so tests can assert the original meaning is preserved.
+  async enhanceAnswer(req: EnhanceRequest): Promise<EnhanceResult> {
+    const tidied = req.draftText.replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim();
+    return { text: `Enhanced: ${tidied}`, model: "mock" };
   }
 
   async readImage(req: VisionRequest): Promise<VisionResult> {

@@ -3,7 +3,8 @@ import { getAI } from "../ai/getAI.js";
 import { searchCourse } from "../retrieval/courseSearch.js";
 import { recordUsage, withinBudget } from "../ai/budget.js";
 import { logger } from "../lib/logger.js";
-import type { RetrievedChunk } from "../ai/types.js";
+import { badRequest } from "../lib/errors.js";
+import type { ConversationTurn, RetrievedChunk } from "../ai/types.js";
 
 // Build (or rebuild) the AI draft for a question message. Pure generation —
 // NEVER sends anything. Routing to approval/auto happens in approvalService.
@@ -77,6 +78,38 @@ export async function buildDraft(questionMessageId: string) {
     model: result.model,
     citations: result.citations,
   });
+}
+
+// Improve an admin-written answer with AI (editing, not new generation). Pure:
+// loads the question + thread + course context for support, returns improved text.
+// Never writes to the DB and never touches the student's question.
+export async function enhanceDraftAnswer(questionMessageId: string, draftText: string): Promise<string> {
+  const text = draftText.trim();
+  if (!text) throw badRequest("Please write an answer before using AI enhancement.", "empty_answer");
+
+  const question = await prisma.doubtMessage.findUniqueOrThrow({
+    where: { id: questionMessageId },
+    include: { doubt: { include: { messages: { orderBy: { createdAt: "asc" } } } } },
+  });
+  const all = question.doubt.messages;
+  const idx = all.findIndex((m) => m.id === questionMessageId);
+  const prior = idx > 0 ? all.slice(0, idx) : [];
+  const history: ConversationTurn[] = prior.map((m) => ({ sender: m.sender, text: m.body }));
+  const priorStudentText = prior.filter((m) => m.sender === "STUDENT").map((m) => m.body).join("\n");
+  const queryText = [priorStudentText, question.body, text].filter(Boolean).join("\n");
+
+  let context: RetrievedChunk[] = [];
+  try {
+    context = await searchCourse(queryText, 6);
+  } catch (err) {
+    logger.warn({ err }, "course search failed during enhance; proceeding without context");
+  }
+
+  if (!(await withinBudget())) throw badRequest("The daily AI budget has been reached. Try again later.", "budget_reached");
+
+  const res = await getAI().enhanceAnswer({ question: question.body, draftText: text, context, history });
+  if (res.usage) await recordUsage(res.usage.promptTokens, res.usage.completionTokens);
+  return res.text;
 }
 
 interface DraftData {
