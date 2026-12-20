@@ -90,3 +90,9 @@ export async function updateSettings(
 export function invalidateSettingsCache() {
   cache = null;
 }
+
+// Split a notify-email setting (one or more addresses, comma/semicolon/space
+// separated) into a clean, de-duplicated list.
+export function parseNotifyRecipients(raw: string): string[] {
+  return [...new Set((raw ?? "").split(/[,;\s]+/).map((e) => e.trim()).filter(Boolean))];
+}

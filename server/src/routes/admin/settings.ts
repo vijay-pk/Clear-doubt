@@ -2,7 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../../db/prisma.js";
 import { asyncHandler } from "../../http/helpers.js";
-import { getSettings, updateSettings } from "../../settings/settingsService.js";
+import { getSettings, updateSettings, parseNotifyRecipients } from "../../settings/settingsService.js";
 import { getEmailProvider } from "../../email/emailService.js";
 import { newMessageNotification } from "../../email/templates.js";
 import { badRequest } from "../../lib/errors.js";
@@ -49,7 +49,15 @@ const patchSchema = z.object({
   autoReplyImagesAllowed: z.boolean().optional(),
   defaultDeliveryChannels: z.array(z.enum(["WEBSITE", "EMAIL", "WHATSAPP"])).optional(),
   newMessageNotifyEnabled: z.boolean().optional(),
-  newMessageNotifyEmail: z.string().email("Enter a valid email address.").or(z.literal("")).optional(),
+  // One or more addresses, comma/semicolon/space separated.
+  newMessageNotifyEmail: z
+    .string()
+    .max(1000)
+    .refine(
+      (v) => v.trim() === "" || parseNotifyRecipients(v).every((e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)),
+      "Enter valid email address(es), comma-separated.",
+    )
+    .optional(),
 });
 
 settingsRouter.put(
@@ -65,10 +73,11 @@ settingsRouter.put(
 settingsRouter.post(
   "/settings/test-notify",
   asyncHandler(async (_req, res) => {
-    const { newMessageNotifyEmail: to } = await getSettings();
-    if (!to) throw badRequest("Set a recipient email first.", "no_recipient");
-    await getEmailProvider().send(newMessageNotification(to));
-    res.json({ ok: true });
+    const { newMessageNotifyEmail } = await getSettings();
+    const recipients = parseNotifyRecipients(newMessageNotifyEmail);
+    if (!recipients.length) throw badRequest("Set a recipient email first.", "no_recipient");
+    for (const to of recipients) await getEmailProvider().send(newMessageNotification(to));
+    res.json({ ok: true, sent: recipients.length });
   }),
 );
 

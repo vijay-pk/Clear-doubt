@@ -3,7 +3,7 @@ import { agent, login, makeStudent, loginAsAdmin, resetDb, runDueJobs, prisma } 
 import { setEmailProvider, type EmailMessage } from "../src/email/emailService.js";
 import { updateSettings, invalidateSettingsCache } from "../src/settings/settingsService.js";
 
-const NOTIFY_SUBJECT = "You have received a new message";
+const NOTIFY_SUBJECT = "You have received a new doubt in Adways doubt clearing platform";
 
 function mockEmail() {
   const sent: EmailMessage[] = [];
@@ -49,9 +49,19 @@ describe("new-message email notification", () => {
     const notes = sent.filter((m) => m.subject === NOTIFY_SUBJECT);
     expect(notes).toHaveLength(1);
     expect(notes[0]!.to).toBe("notify@test.local");
-    expect(notes[0]!.text).toBe("You have received a new message.");
+    expect(notes[0]!.text).toBe("You have received a new doubt in Adways doubt clearing platform.");
     // no student/question detail leaks
     expect(JSON.stringify(notes[0])).not.toContain("CPM");
+  });
+
+  it("notifies every address when multiple recipients are configured", async () => {
+    const sent = mockEmail();
+    await enableNotify("one@test.local, two@test.local");
+    const { a, csrf } = await studentAgent("nm@test.local");
+    await a.post("/api/doubts").set("X-CSRF-Token", csrf).field("body", "multi");
+    await runDueJobs();
+    const notes = sent.filter((m) => m.subject === NOTIFY_SUBJECT);
+    expect(notes.map((m) => m.to).sort()).toEqual(["one@test.local", "two@test.local"]);
   });
 
   it("sends nothing when notifications are disabled", async () => {

@@ -158,18 +158,19 @@ function NotifyCard({ s, patch }: { s: Settings; patch: (b: Partial<Settings>) =
         Emails "You have received a new message" to the address below whenever a student submits a question. No student or question details are included.
       </p>
       <Toggle label="Enable notifications" value={s.newMessageNotifyEnabled} onChange={(v) => patch({ newMessageNotifyEnabled: v })} />
-      <Row label="Recipient email">
+      <Row label="Recipient email(s)">
         <input
-          type="email"
+          type="text"
           value={email}
           onChange={(e) => setEmail(e.target.value)}
-          placeholder="you@example.com"
-          className="w-56 rounded-xl px-3 py-2 text-sm"
+          placeholder="you@example.com, team@example.com"
+          className="w-72 rounded-xl px-3 py-2 text-sm"
           style={{ background: "var(--surface-2)", border: "1px solid var(--border)", color: "var(--text)" }}
         />
       </Row>
+      <p className="text-xs" style={{ color: "var(--text-soft)" }}>Add several addresses separated by commas — each one gets the notification.</p>
       <div className="mt-2 flex gap-2">
-        <Button loading={busy === "save"} onClick={save}>Save recipient</Button>
+        <Button loading={busy === "save"} onClick={save}>Save recipients</Button>
         <Button variant="secondary" loading={busy === "test"} onClick={test} disabled={!s.newMessageNotifyEmail}>Send test email</Button>
       </div>
       {!s.newMessageNotifyEmail && <p className="mt-2 text-xs" style={{ color: "var(--text-soft)" }}>Save a recipient to enable the test.</p>}

@@ -83,11 +83,12 @@ export function credentialEmail(
 // Minimal "a new student message arrived" ping. Deliberately carries NO student,
 // question, attachment or answer detail — just a notification.
 export function newMessageNotification(to: string): EmailMessage {
+  const line = "You have received a new doubt in Adways doubt clearing platform";
   return {
     to,
-    subject: "You have received a new message",
-    html: layout("You have received a new message", `<p>You have received a new message.</p>`),
-    text: "You have received a new message.",
+    subject: line,
+    html: layout("New doubt received", `<p>${line}.</p>`),
+    text: `${line}.`,
   };
 }
 

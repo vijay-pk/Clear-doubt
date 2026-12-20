@@ -1,7 +1,7 @@
 import { prisma } from "../../db/prisma.js";
 import { getEmailProvider } from "../../email/emailService.js";
 import { answerEmail, verificationEmail, passwordResetEmail, credentialEmail, newMessageNotification } from "../../email/templates.js";
-import { getSettings } from "../../settings/settingsService.js";
+import { getSettings, parseNotifyRecipients } from "../../settings/settingsService.js";
 import { finalText } from "../../responses/approvalService.js";
 
 type Payload =
@@ -22,8 +22,10 @@ export async function sendEmail(payloadRaw: unknown): Promise<void> {
   // Carries no student/question detail.
   if (payload.type === "newMessageNotify") {
     const { newMessageNotifyEnabled, newMessageNotifyEmail } = await getSettings();
-    if (!newMessageNotifyEnabled || !newMessageNotifyEmail) return;
-    await getEmailProvider().send(newMessageNotification(newMessageNotifyEmail));
+    if (!newMessageNotifyEnabled) return;
+    const recipients = parseNotifyRecipients(newMessageNotifyEmail);
+    if (!recipients.length) return;
+    for (const to of recipients) await getEmailProvider().send(newMessageNotification(to));
     return;
   }
 
