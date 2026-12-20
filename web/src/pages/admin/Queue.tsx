@@ -7,7 +7,7 @@ import { Card, Button, Textarea, Badge, Skeleton, EmptyState } from "../../compo
 interface QueueDraft {
   id: string; confidence: number; evidenceSufficient: boolean; isClarification: boolean; answerText: string | null; createdAt: string;
   doubt: { student: { name: string; email: string } };
-  questionMessage: { body: string; attachments: { id: string; mimeType: string; status: string }[] };
+  questionMessage: { body: string; createdAt: string; attachments: { id: string; mimeType: string; status: string }[] };
   _count: { citations: number };
 }
 interface Citation { id: string; snippet: string; score: number; }
@@ -17,6 +17,17 @@ interface DraftDetail extends QueueDraft {
   citations: Citation[];
   questionMessage: QueueDraft["questionMessage"] & { attachments: { id: string; mimeType: string; status: string; ocrText?: string | null }[] };
   doubt: QueueDraft["doubt"] & { messages: ThreadMsg[] };
+}
+
+// Original submission time of the student's question, shown in IST (Asia/Kolkata).
+// e.g. "Submitted on: 20 December 2026 · 09:45 PM IST"
+function submittedOn(iso: string | undefined): string {
+  if (!iso) return "Submitted on: date unavailable";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "Submitted on: date unavailable";
+  const date = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Kolkata" }).format(d);
+  const time = new Intl.DateTimeFormat("en-US", { hour: "2-digit", minute: "2-digit", hour12: true, timeZone: "Asia/Kolkata" }).format(d);
+  return `Submitted on: ${date} · ${time} IST`;
 }
 
 export default function Queue() {
@@ -60,6 +71,7 @@ function QueueCard({ d, open, onToggle, onDone }: { d: QueueDraft; open: boolean
       <button onClick={toggle} className="w-full text-left">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
+            <div className="mb-1 text-xs" style={{ color: "var(--text-soft)" }}>{submittedOn(d.questionMessage.createdAt)}</div>
             <div className="line-clamp-2 text-[15px] font-medium">{d.questionMessage.body}</div>
             <div className="mt-1 text-xs" style={{ color: "var(--text-soft)" }}>{d.doubt.student.name} · {d.doubt.student.email}</div>
           </div>
@@ -166,6 +178,7 @@ function DraftEditor({ id, onDone, onDirty }: { id: string; onDone: () => void; 
       <div>
         <div className={label} style={{ color: "var(--text-soft)" }}>Student question — {data.doubt.student.name}</div>
         <div className="rounded-xl p-3 text-sm" style={{ background: "var(--surface-2)", border: "1px solid var(--border)" }}>
+          <div className="mb-1.5 text-xs" style={{ color: "var(--text-soft)" }}>{submittedOn(data.questionMessage.createdAt)}</div>
           <div className="whitespace-pre-wrap">{data.questionMessage.body}</div>
           {att && (
             <button onClick={() => setLightbox(imgSrc)} className="mt-2 block" title="Click to enlarge">
