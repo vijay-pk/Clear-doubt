@@ -9,6 +9,7 @@ type Mode = "A" | "B" | "C";
 interface Settings {
   replyMode: Mode; autoReplyPaused: boolean; autoReplyMinConfidence: number;
   autoReplyRequireEvidence: boolean; autoReplyImagesAllowed: boolean; defaultDeliveryChannels: string[];
+  newMessageNotifyEnabled: boolean; newMessageNotifyEmail: string;
 }
 interface Integrations {
   aiProvider: string; embeddingProvider: string; emailProvider: string; emailConfigured: boolean;
@@ -108,6 +109,9 @@ export default function Settings() {
         })}
       </Card>
 
+      {/* New message email notifications */}
+      <NotifyCard s={s} patch={patch} />
+
       {/* WhatsApp sending backend */}
       <WhatsAppCard />
 
@@ -122,6 +126,54 @@ export default function Settings() {
         <p className="mt-3 text-xs" style={{ color: "var(--text-soft)" }}>Secrets (API keys, tokens) are stored server-side and never shown here.</p>
       </Card>
     </div>
+  );
+}
+
+function NotifyCard({ s, patch }: { s: Settings; patch: (b: Partial<Settings>) => Promise<void> }) {
+  const toast = useToast();
+  const [email, setEmail] = useState(s.newMessageNotifyEmail ?? "");
+  const [busy, setBusy] = useState<string | null>(null);
+
+  async function save() {
+    setBusy("save");
+    await patch({ newMessageNotifyEmail: email.trim() });
+    setBusy(null);
+  }
+  async function test() {
+    setBusy("test");
+    try {
+      await api.post("/admin/settings/test-notify", {});
+      toast("Test email sent.", "success");
+    } catch (err) {
+      toast(err instanceof ApiError ? err.message : "Could not send test email", "error");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <Card>
+      <div className="mb-1 font-medium">New message email notifications</div>
+      <p className="mb-3 text-sm" style={{ color: "var(--text-soft)" }}>
+        Emails "You have received a new message" to the address below whenever a student submits a question. No student or question details are included.
+      </p>
+      <Toggle label="Enable notifications" value={s.newMessageNotifyEnabled} onChange={(v) => patch({ newMessageNotifyEnabled: v })} />
+      <Row label="Recipient email">
+        <input
+          type="email"
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+          placeholder="you@example.com"
+          className="w-56 rounded-xl px-3 py-2 text-sm"
+          style={{ background: "var(--surface-2)", border: "1px solid var(--border)", color: "var(--text)" }}
+        />
+      </Row>
+      <div className="mt-2 flex gap-2">
+        <Button loading={busy === "save"} onClick={save}>Save recipient</Button>
+        <Button variant="secondary" loading={busy === "test"} onClick={test} disabled={!s.newMessageNotifyEmail}>Send test email</Button>
+      </div>
+      {!s.newMessageNotifyEmail && <p className="mt-2 text-xs" style={{ color: "var(--text-soft)" }}>Save a recipient to enable the test.</p>}
+    </Card>
   );
 }
 

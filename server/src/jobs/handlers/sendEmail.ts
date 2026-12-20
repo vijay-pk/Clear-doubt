@@ -1,6 +1,6 @@
 import { prisma } from "../../db/prisma.js";
 import { getEmailProvider } from "../../email/emailService.js";
-import { answerEmail, verificationEmail, passwordResetEmail, credentialEmail } from "../../email/templates.js";
+import { answerEmail, verificationEmail, passwordResetEmail, credentialEmail, newMessageNotification } from "../../email/templates.js";
 import { getSettings } from "../../settings/settingsService.js";
 import { finalText } from "../../responses/approvalService.js";
 
@@ -8,13 +8,24 @@ type Payload =
   | { type: "answer"; deliveryLogId: string }
   | { type: "verify"; userId: string; token: string }
   | { type: "reset"; userId: string; token: string }
-  | { type: "credential"; userId: string };
+  | { type: "credential"; userId: string }
+  | { type: "newMessageNotify"; messageId: string };
 
 const fmtDate = (d: Date | null) =>
   d ? new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(d) : "—";
 
 export async function sendEmail(payloadRaw: unknown): Promise<void> {
   const payload = payloadRaw as Payload;
+
+  // New-message ping to the admin's configured address. Settings are read here
+  // (send time) so toggling off or changing the recipient takes effect at once.
+  // Carries no student/question detail.
+  if (payload.type === "newMessageNotify") {
+    const { newMessageNotifyEnabled, newMessageNotifyEmail } = await getSettings();
+    if (!newMessageNotifyEnabled || !newMessageNotifyEmail) return;
+    await getEmailProvider().send(newMessageNotification(newMessageNotifyEmail));
+    return;
+  }
 
   if (payload.type === "verify" || payload.type === "reset") {
     const user = await prisma.user.findUnique({ where: { id: payload.userId } });

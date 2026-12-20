@@ -25,6 +25,10 @@ export interface PlatformSettings {
   // forces each student to replace it on first login before any access. Swap this
   // for per-student random passwords later without touching auth.
   studentTempPassword: string;
+  // Email a configured address whenever a new student question arrives. The email
+  // carries no student/question details — just a "new message" ping.
+  newMessageNotifyEnabled: boolean;
+  newMessageNotifyEmail: string;
 }
 
 const DEFAULTS: PlatformSettings = {
@@ -40,6 +44,8 @@ const DEFAULTS: PlatformSettings = {
   studentExpiringSoonDays: 3,
   studentAccessGraceDays: 7,
   studentTempPassword: "MPBA@123",
+  newMessageNotifyEnabled: false,
+  newMessageNotifyEmail: "",
 };
 
 const KEY = "platform";

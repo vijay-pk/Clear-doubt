@@ -12,6 +12,13 @@ export interface ImageInput {
   originalName: string;
 }
 
+// Queue a "new message" notification to the admin (one per student message,
+// idempotent). The sendEmail job skips it when notifications are disabled or no
+// recipient is set; it never carries message content and never blocks the student.
+async function notifyNewMessage(messageId: string) {
+  await enqueue("sendEmail", { type: "newMessageNotify", messageId }, { dedupeKey: `notify:${messageId}` });
+}
+
 async function enforceRateLimit(studentId: string) {
   const since = new Date(Date.now() - 60 * 60 * 1000);
   const count = await prisma.doubtMessage.count({
@@ -68,6 +75,7 @@ export async function createDoubt(
   } else {
     await enqueue("generateAnswer", { questionMessageId: message.id }, { dedupeKey: `gen:${message.id}` });
   }
+  await notifyNewMessage(message.id);
 
   await writeAudit({ actorId: studentId, action: "doubt.create", entityType: "Doubt", entityId: doubt.id });
   return doubt;
@@ -96,6 +104,7 @@ export async function addMessage(
   } else {
     await enqueue("generateAnswer", { questionMessageId: message.id }, { dedupeKey: `gen:${message.id}` });
   }
+  await notifyNewMessage(message.id);
   await writeAudit({ actorId: studentId, action: "doubt.message", entityType: "Doubt", entityId: doubtId });
   return message;
 }

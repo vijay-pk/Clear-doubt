@@ -3,6 +3,9 @@ import { z } from "zod";
 import { prisma } from "../../db/prisma.js";
 import { asyncHandler } from "../../http/helpers.js";
 import { getSettings, updateSettings } from "../../settings/settingsService.js";
+import { getEmailProvider } from "../../email/emailService.js";
+import { newMessageNotification } from "../../email/templates.js";
+import { badRequest } from "../../lib/errors.js";
 import { getTodayCost } from "../../ai/budget.js";
 import { env } from "../../config/env.js";
 import { whatsappEnabled } from "../../messaging/whatsappSend.js";
@@ -45,6 +48,8 @@ const patchSchema = z.object({
   autoReplyRequireEvidence: z.boolean().optional(),
   autoReplyImagesAllowed: z.boolean().optional(),
   defaultDeliveryChannels: z.array(z.enum(["WEBSITE", "EMAIL", "WHATSAPP"])).optional(),
+  newMessageNotifyEnabled: z.boolean().optional(),
+  newMessageNotifyEmail: z.string().email("Enter a valid email address.").or(z.literal("")).optional(),
 });
 
 settingsRouter.put(
@@ -53,6 +58,17 @@ settingsRouter.put(
     const patch = patchSchema.parse(req.body);
     const settings = await updateSettings(patch, req.user!.id);
     res.json({ settings: publicSettings(settings) });
+  }),
+);
+
+// Send a test "new message" notification to the configured recipient.
+settingsRouter.post(
+  "/settings/test-notify",
+  asyncHandler(async (_req, res) => {
+    const { newMessageNotifyEmail: to } = await getSettings();
+    if (!to) throw badRequest("Set a recipient email first.", "no_recipient");
+    await getEmailProvider().send(newMessageNotification(to));
+    res.json({ ok: true });
   }),
 );
 

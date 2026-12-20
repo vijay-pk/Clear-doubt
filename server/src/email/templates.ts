@@ -80,6 +80,17 @@ export function credentialEmail(
   };
 }
 
+// Minimal "a new student message arrived" ping. Deliberately carries NO student,
+// question, attachment or answer detail — just a notification.
+export function newMessageNotification(to: string): EmailMessage {
+  return {
+    to,
+    subject: "You have received a new message",
+    html: layout("You have received a new message", `<p>You have received a new message.</p>`),
+    text: "You have received a new message.",
+  };
+}
+
 export function answerEmail(to: string, name: string, question: string, answer: string): EmailMessage {
   const link = `${env.APP_URL}/chat`;
   return {
