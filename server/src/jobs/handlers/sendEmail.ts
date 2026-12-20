@@ -1,6 +1,6 @@
 import { prisma } from "../../db/prisma.js";
 import { getEmailProvider } from "../../email/emailService.js";
-import { answerEmail, verificationEmail, passwordResetEmail, credentialEmail, newMessageNotification } from "../../email/templates.js";
+import { answerEmail, verificationEmail, passwordResetEmail, credentialEmail, newDoubtNotification } from "../../email/templates.js";
 import { getSettings, parseNotifyRecipients } from "../../settings/settingsService.js";
 import { finalText } from "../../responses/approvalService.js";
 
@@ -10,6 +10,21 @@ type Payload =
   | { type: "reset"; userId: string; token: string }
   | { type: "credential"; userId: string }
   | { type: "newMessageNotify"; messageId: string };
+
+// Lightweight doubt summary for the notification — no AI call. Short questions are
+// used as-is; long ones are trimmed to the first ~2 sentences (meaning preserved,
+// nothing invented). Image-only doubts get a fixed line. Works for any language.
+export function doubtSummary(body: string, hasAttachment: boolean): string {
+  const t = (body ?? "").trim();
+  if (t === "" || t === "(photo question)") {
+    return hasAttachment ? "A student has submitted a doubt with an attachment." : "A student has submitted a doubt.";
+  }
+  if (t.length <= 220) return t;
+  const sentences = t.split(/(?<=[.!?।॥])\s+/).filter(Boolean);
+  let s = sentences.slice(0, 2).join(" ");
+  if (!s || s.length > 300) s = t.slice(0, 300);
+  return `${s.trimEnd()}…`;
+}
 
 const fmtDate = (d: Date | null) =>
   d ? new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(d) : "—";
@@ -25,7 +40,13 @@ export async function sendEmail(payloadRaw: unknown): Promise<void> {
     if (!newMessageNotifyEnabled) return;
     const recipients = parseNotifyRecipients(newMessageNotifyEmail);
     if (!recipients.length) return;
-    for (const to of recipients) await getEmailProvider().send(newMessageNotification(to));
+    const msg = await prisma.doubtMessage.findUnique({
+      where: { id: payload.messageId },
+      include: { attachments: { select: { id: true } }, doubt: { include: { student: { select: { name: true } } } } },
+    });
+    const studentName = msg?.doubt.student.name?.trim() || "A student";
+    const summary = doubtSummary(msg?.body ?? "", (msg?.attachments.length ?? 0) > 0);
+    for (const to of recipients) await getEmailProvider().send(newDoubtNotification(to, studentName, summary));
     return;
   }
 

@@ -4,7 +4,7 @@ import { prisma } from "../../db/prisma.js";
 import { asyncHandler } from "../../http/helpers.js";
 import { getSettings, updateSettings, parseNotifyRecipients } from "../../settings/settingsService.js";
 import { getEmailProvider } from "../../email/emailService.js";
-import { newMessageNotification } from "../../email/templates.js";
+import { newDoubtNotification } from "../../email/templates.js";
 import { badRequest } from "../../lib/errors.js";
 import { getTodayCost } from "../../ai/budget.js";
 import { env } from "../../config/env.js";
@@ -76,7 +76,8 @@ settingsRouter.post(
     const { newMessageNotifyEmail } = await getSettings();
     const recipients = parseNotifyRecipients(newMessageNotifyEmail);
     if (!recipients.length) throw badRequest("Set a recipient email first.", "no_recipient");
-    for (const to of recipients) await getEmailProvider().send(newMessageNotification(to));
+    for (const to of recipients)
+      await getEmailProvider().send(newDoubtNotification(to, "A student", "This is a test notification from Adways."));
     res.json({ ok: true, sent: recipients.length });
   }),
 );

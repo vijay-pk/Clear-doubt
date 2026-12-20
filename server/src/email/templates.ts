@@ -80,15 +80,26 @@ export function credentialEmail(
   };
 }
 
-// Minimal "a new student message arrived" ping. Deliberately carries NO student,
-// question, attachment or answer detail — just a notification.
-export function newMessageNotification(to: string): EmailMessage {
-  const line = "You have received a new doubt in Adways doubt clearing platform";
+// New-doubt notification to the admin: student display name + a short summary of
+// the question (no AI answer), with a link to the approval queue. All student-
+// provided text is HTML-escaped. Carries no attachments/credentials.
+export function newDoubtNotification(to: string, studentName: string, summary: string): EmailMessage {
+  const link = `${env.APP_URL}/admin/queue`;
+  const name = escapeHtml(studentName);
+  const sum = escapeHtml(summary);
   return {
     to,
-    subject: line,
-    html: layout("New doubt received", `<p>${line}.</p>`),
-    text: `${line}.`,
+    subject: `You have received a new doubt from ${studentName}`,
+    html: layout(
+      "New doubt received",
+      `<p>Hello,</p>
+       <p>You have received a new doubt from <strong>${name}</strong>.</p>
+       <p style="color:#86868b;margin-bottom:4px;">Doubt summary:</p>
+       <blockquote style="margin:0 0 16px;padding:10px 14px;background:#f5f5f7;border-radius:12px;white-space:pre-wrap;">${sum}</blockquote>
+       ${button(link, "Open admin dashboard")}
+       <p style="color:#86868b;font-size:13px;">Please log in to review and respond.</p>`,
+    ),
+    text: `Hello,\n\nYou have received a new doubt from ${studentName}.\n\nDoubt Summary:\n${summary}\n\nPlease log in to the admin dashboard to review and respond.\n${link}\n\nRegards,\nAdways Academy`,
   };
 }
 
