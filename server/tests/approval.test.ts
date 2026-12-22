@@ -131,6 +131,22 @@ describe("mandatory approval workflow", () => {
     expect(doubt.messages.find((m) => m.sender === "TUTOR")?.body).toBe("Please share more context.");
   });
 
+  it("recent-doubts returns the latest student questions with status (empty when none)", async () => {
+    const { a: admin } = await loginAsAdmin();
+    const empty = await admin.get("/api/admin/recent-doubts");
+    expect(empty.status).toBe(200);
+    expect(empty.body.doubts).toEqual([]);
+
+    await studentDoubt("rd1@test.local", "How does audience targeting work in Meta Ads?");
+    const res = await admin.get("/api/admin/recent-doubts");
+    expect(res.body.doubts.length).toBeGreaterThanOrEqual(1);
+    expect(res.body.doubts.length).toBeLessThanOrEqual(5);
+    const d = res.body.doubts[0];
+    expect(d.studentName).toBeTruthy();
+    expect(d.preview).toContain("targeting");
+    expect(["OPEN", "AWAITING_STUDENT", "ANSWERED", "CLOSED"]).toContain(d.status);
+  });
+
   it("13. delivery is idempotent — running jobs twice sends once", async () => {
     const { doubtId, draftId } = await studentDoubt("a13@test.local", "Idempotency check");
     const { a: admin, csrf } = await loginAsAdmin();

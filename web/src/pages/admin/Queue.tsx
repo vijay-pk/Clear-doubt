@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError } from "../../lib/api";
 import { useToast } from "../../lib/toast";
+import { fmtSubmittedIST } from "../../lib/time";
 import { Card, Button, Textarea, Badge, Skeleton, EmptyState } from "../../components/ui";
 
 interface QueueDraft {
@@ -19,16 +20,7 @@ interface DraftDetail extends QueueDraft {
   doubt: QueueDraft["doubt"] & { messages: ThreadMsg[] };
 }
 
-// Original submission time of the student's question, shown in IST (Asia/Kolkata).
-// e.g. "Submitted on: 20 December 2026 · 09:45 PM IST"
-function submittedOn(iso: string | undefined): string {
-  if (!iso) return "Submitted on: date unavailable";
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "Submitted on: date unavailable";
-  const date = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Kolkata" }).format(d);
-  const time = new Intl.DateTimeFormat("en-US", { hour: "2-digit", minute: "2-digit", hour12: true, timeZone: "Asia/Kolkata" }).format(d);
-  return `Submitted on: ${date} · ${time} IST`;
-}
+const submittedOn = (iso: string | undefined) => `Submitted on: ${fmtSubmittedIST(iso)}`;
 
 export default function Queue() {
   const qc = useQueryClient();

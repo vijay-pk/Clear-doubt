@@ -107,6 +107,33 @@ settingsRouter.get(
   }),
 );
 
+// Latest student questions for the Overview "Recent doubts" list (read-only).
+settingsRouter.get(
+  "/recent-doubts",
+  asyncHandler(async (_req, res) => {
+    const rows = await prisma.doubtMessage.findMany({
+      where: { sender: "STUDENT" },
+      orderBy: { createdAt: "desc" },
+      take: 5,
+      select: {
+        id: true,
+        body: true,
+        createdAt: true,
+        doubt: { select: { id: true, status: true, student: { select: { name: true } } } },
+      },
+    });
+    const doubts = rows.map((m) => ({
+      id: m.id,
+      doubtId: m.doubt.id,
+      studentName: m.doubt.student.name?.trim() || "A student",
+      preview: m.body.slice(0, 120),
+      createdAt: m.createdAt,
+      status: m.doubt.status,
+    }));
+    res.json({ doubts });
+  }),
+);
+
 function startOfToday(): Date {
   const d = new Date();
   d.setHours(0, 0, 0, 0);
