@@ -59,10 +59,11 @@ export async function deliverDraft(draftId: string): Promise<void> {
     });
     if (log.status === "PENDING") {
       if (ch === "EMAIL") await enqueue("sendEmail", { deliveryLogId: log.id }, { dedupeKey: `email:${log.id}` });
-      // WhatsApp delivered via deliverMessage-style job (see whatsapp handler wiring)
-      // Generous retries (backoff caps at 60s ≈ 30 min total) so a WhatsApp Web
-      // reconnect or server restart delays the message instead of losing it.
+      // WhatsApp delivered via the deliverMessage WhatsApp handler. Generous retries
+      // (backoff caps at 60s ≈ 30 min total) so a brief outage delays rather than drops.
       if (ch === "WHATSAPP") await enqueue("deliverMessage", { whatsappDeliveryLogId: log.id }, { dedupeKey: `wa:${log.id}`, maxAttempts: 30 });
+      // Mark queued for the admin view (the per-channel handler flips it to SENDING).
+      await prisma.deliveryLog.update({ where: { id: log.id }, data: { status: "QUEUED" } });
     }
   }
 

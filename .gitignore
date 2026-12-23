@@ -17,3 +17,6 @@ coverage/
 npm-debug.log*
 .vite/
 web/dist/
+
+# Test upload artifacts
+server/storage-test/

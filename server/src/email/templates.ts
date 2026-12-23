@@ -103,6 +103,23 @@ export function newDoubtNotification(to: string, studentName: string, summary: s
   };
 }
 
+// Short notification used when the full answer is delivered on WhatsApp. Carries
+// no answer text — just tells the student to check WhatsApp.
+export function answerReadyNotice(to: string, name: string): EmailMessage {
+  return {
+    to,
+    subject: `Your question is answered`,
+    html: layout(
+      "Your question is answered",
+      `<p>Hello ${escapeHtml(name)},</p>
+       <p>Your question is answered.</p>
+       <p>Please check your WhatsApp message for the complete answer.</p>
+       <p style="color:#86868b;font-size:13px;margin-top:16px;">Regards,<br/>${BRAND} Team</p>`,
+    ),
+    text: `Hello ${name},\n\nYour question is answered.\nPlease check your WhatsApp message for the complete answer.\n\nRegards,\n${BRAND} Team`,
+  };
+}
+
 export function answerEmail(to: string, name: string, question: string, answer: string): EmailMessage {
   const link = `${env.APP_URL}/chat`;
   return {

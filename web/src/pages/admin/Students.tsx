@@ -11,6 +11,7 @@ interface Student {
   email: string;
   name: string;
   phone: string | null;
+  whatsappConsent: boolean;
   studentIdNo: string | null;
   status: string;
   state: AccessState;
@@ -73,6 +74,14 @@ export default function Students() {
   async function action(url: string, okMsg: string) {
     try { await api.post(url, {}); toast(okMsg, "success"); refresh(); }
     catch (err) { toast(err instanceof ApiError ? err.message : "Action failed", "error"); }
+  }
+
+  async function toggleConsent(s: Student) {
+    try {
+      await api.patch(`/admin/students/${s.id}`, { whatsappConsent: !s.whatsappConsent });
+      toast(s.whatsappConsent ? "WhatsApp consent removed." : "WhatsApp consent recorded.", "success");
+      refresh();
+    } catch (err) { toast(err instanceof ApiError ? err.message : "Action failed", "error"); }
   }
 
   const statCards: Array<[string, number | undefined, string]> = [
@@ -148,6 +157,7 @@ export default function Students() {
                     <span className="font-medium">{s.name}</span>
                     <Badge tone={STATE_TONE[s.state]}>{stateLabel(s.state)}</Badge>
                     {s.credentialEmailStatus && <Badge tone={EMAIL_TONE[s.credentialEmailStatus]}>email {s.credentialEmailStatus.toLowerCase()}</Badge>}
+                    {s.phone && <Badge tone={s.whatsappConsent ? "green" : "neutral"}>WhatsApp {s.whatsappConsent ? "opted in" : "no consent"}</Badge>}
                     {s.mustChangePassword && <Badge tone="amber">password change required</Badge>}
                   </div>
                   <div className="text-xs" style={{ color: "var(--text-soft)" }}>
@@ -160,6 +170,7 @@ export default function Students() {
                 </div>
                 <div className="flex shrink-0 flex-wrap items-center gap-2 text-xs">
                   {s.status !== "DELETION_PENDING" && <button onClick={() => action(`/admin/students/${s.id}/resend-credentials`, "Credentials re-sent.")} style={{ color: "var(--color-brand)" }}>resend</button>}
+                  {s.phone && s.status !== "DELETION_PENDING" && <button onClick={() => toggleConsent(s)} style={{ color: "var(--text-soft)" }}>{s.whatsappConsent ? "revoke WhatsApp" : "opt in WhatsApp"}</button>}
                   {s.status !== "DELETION_PENDING" && <button onClick={() => setExtendFor(s)} style={{ color: "var(--color-brand)" }}>extend</button>}
                   {s.status === "SUSPENDED" ? (
                     <button onClick={() => action(`/admin/students/${s.id}/reactivate`, "Reactivated.")} style={{ color: "var(--text-soft)" }}>reactivate</button>
@@ -185,6 +196,7 @@ function CreateStudent({ onDone }: { onDone: () => void }) {
   const toast = useToast();
   const [form, setForm] = useState({ name: "", email: "", studentIdNo: "", adminNotes: "" });
   const [phone, setPhone] = useState("");
+  const [whatsappConsent, setWhatsappConsent] = useState(false);
   const [days, setDays] = useState<number>(45);
   const [busy, setBusy] = useState(false);
   const preview = useMemo(() => new Date(Date.now() + days * 86400000), [days]);
@@ -195,6 +207,7 @@ function CreateStudent({ onDone }: { onDone: () => void }) {
       await api.post("/admin/students", {
         name: form.name, email: form.email,
         phone: phone || undefined,
+        whatsappConsent: phone ? whatsappConsent : undefined,
         studentIdNo: form.studentIdNo || undefined,
         adminNotes: form.adminNotes || undefined,
         durationDays: days,
@@ -216,6 +229,12 @@ function CreateStudent({ onDone }: { onDone: () => void }) {
         <Field label="Student ID (optional)"><Input value={form.studentIdNo} onChange={(e) => setForm({ ...form, studentIdNo: e.target.value })} /></Field>
         <Field label="Notes (optional)"><Input value={form.adminNotes} onChange={(e) => setForm({ ...form, adminNotes: e.target.value })} /></Field>
       </div>
+      {phone && (
+        <label className="mt-3 flex items-start gap-2 text-sm" style={{ color: "var(--text-soft)" }}>
+          <input type="checkbox" className="mt-0.5" checked={whatsappConsent} onChange={(e) => setWhatsappConsent(e.target.checked)} />
+          <span>Student consents to receive answers on WhatsApp at this number. Required before any WhatsApp message is sent.</span>
+        </label>
+      )}
       <div className="mt-3">
         <div className="mb-1 text-xs font-medium" style={{ color: "var(--text-soft)" }}>Access period</div>
         <div className="flex gap-2">

@@ -1,11 +1,13 @@
 import { prisma } from "../../db/prisma.js";
 import { getEmailProvider } from "../../email/emailService.js";
-import { answerEmail, verificationEmail, passwordResetEmail, credentialEmail, newDoubtNotification } from "../../email/templates.js";
+import { answerEmail, answerReadyNotice, verificationEmail, passwordResetEmail, credentialEmail, newDoubtNotification } from "../../email/templates.js";
 import { getSettings, parseNotifyRecipients } from "../../settings/settingsService.js";
 import { finalText } from "../../responses/approvalService.js";
+import { whatsappEnabled } from "../../messaging/whatsappSend.js";
 
 type Payload =
   | { type: "answer"; deliveryLogId: string }
+  | { type: "answerFull"; draftId: string } // fallback: full answer when WhatsApp was blocked
   | { type: "verify"; userId: string; token: string }
   | { type: "reset"; userId: string; token: string }
   | { type: "credential"; userId: string }
@@ -47,6 +49,19 @@ export async function sendEmail(payloadRaw: unknown): Promise<void> {
     const studentName = msg?.doubt.student.name?.trim() || "A student";
     const summary = doubtSummary(msg?.body ?? "", (msg?.attachments.length ?? 0) > 0);
     for (const to of recipients) await getEmailProvider().send(newDoubtNotification(to, studentName, summary));
+    return;
+  }
+
+  // Fallback full-answer email: the student was sent a short "check WhatsApp"
+  // note but WhatsApp delivery was blocked, so send the complete answer by email.
+  if (payload.type === "answerFull") {
+    const draft = await prisma.responseDraft.findUnique({
+      where: { id: payload.draftId },
+      include: { doubt: { include: { student: true, messages: { where: { sender: "STUDENT" }, orderBy: { createdAt: "desc" }, take: 1 } } } },
+    });
+    if (!draft?.doubt.student.email) return;
+    const question = draft.doubt.messages[0]?.body ?? "your question";
+    await getEmailProvider().send(answerEmail(draft.doubt.student.email, draft.doubt.student.name, question, finalText(draft)));
     return;
   }
 
@@ -94,9 +109,22 @@ export async function sendEmail(payloadRaw: unknown): Promise<void> {
   const student = draft.doubt.student;
   const question = draft.doubt.messages[0]?.body ?? "your question";
 
+  // When WhatsApp carries the full answer, the email is just a short "check
+  // WhatsApp" note. Otherwise (no number / no consent / WhatsApp off) the email
+  // carries the full answer so the student always receives it somewhere.
+  const settings = await getSettings();
+  const whatsappEligible =
+    settings.defaultDeliveryChannels.includes("WHATSAPP") &&
+    whatsappEnabled(settings) &&
+    Boolean(student.phone) &&
+    student.whatsappConsent;
+  const message = whatsappEligible
+    ? answerReadyNotice(student.email, student.name)
+    : answerEmail(student.email, student.name, question, finalText(draft));
+
   await prisma.deliveryLog.update({ where: { id: log.id }, data: { status: "SENDING", attempts: { increment: 1 } } });
   try {
-    const res = await getEmailProvider().send(answerEmail(student.email, student.name, question, finalText(draft)));
+    const res = await getEmailProvider().send(message);
     await prisma.deliveryLog.update({
       where: { id: log.id },
       data: { status: "SENT", sentAt: new Date(), providerMessageId: res.id ?? null, error: null },

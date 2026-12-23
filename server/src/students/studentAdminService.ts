@@ -22,6 +22,8 @@ const STUDENT_SELECT = {
   email: true,
   name: true,
   phone: true,
+  whatsappConsent: true,
+  whatsappConsentAt: true,
   studentIdNo: true,
   status: true,
   role: true,
@@ -87,6 +89,7 @@ export async function createStudent(
     name: string;
     email: string;
     phone?: string;
+    whatsappConsent?: boolean;
     studentIdNo?: string;
     durationDays?: number;
     customExpiresAt?: string;
@@ -114,6 +117,8 @@ export async function createStudent(
       passwordHash: await tempPasswordHash(),
       role: "STUDENT",
       phone,
+      whatsappConsent: Boolean(phone && input.whatsappConsent),
+      whatsappConsentAt: phone && input.whatsappConsent ? now : null,
       studentIdNo: input.studentIdNo?.trim() || null,
       emailVerified: true,
       status: "ACTIVE",
@@ -215,7 +220,7 @@ export async function getStudent(id: string): Promise<StudentView> {
 export async function updateStudent(
   actorId: string,
   id: string,
-  patch: { name?: string; phone?: string | null; studentIdNo?: string | null; adminNotes?: string | null },
+  patch: { name?: string; phone?: string | null; whatsappConsent?: boolean; studentIdNo?: string | null; adminNotes?: string | null },
 ): Promise<StudentView> {
   await findStudentOrThrow(id);
   const data: Prisma.UserUpdateInput = {};
@@ -230,6 +235,10 @@ export async function updateStudent(
       if (!phone) throw badRequest("Enter a valid phone number with its country code.", "invalid_phone");
       data.phone = phone;
     } else data.phone = null;
+  }
+  if (patch.whatsappConsent !== undefined) {
+    data.whatsappConsent = patch.whatsappConsent;
+    data.whatsappConsentAt = patch.whatsappConsent ? new Date() : null;
   }
   if (patch.studentIdNo !== undefined) data.studentIdNo = patch.studentIdNo?.trim() || null;
   if (patch.adminNotes !== undefined) data.adminNotes = patch.adminNotes?.trim() || null;

@@ -10,6 +10,14 @@ process.env.WORKER_ENABLED = "false";
 process.env.ENABLE_DEV_ROUTES = "false";
 process.env.STORAGE_PROVIDER = "local";
 process.env.UPLOAD_DIR = "./storage-test";
-process.env.WHATSAPP_ENABLED = "false";
+// Cloud API "configured" for delivery tests. The WhatsApp channel still only
+// activates when a test sets whatsappProvider=cloud + adds WHATSAPP to the
+// delivery channels + the student has a phone and consent; sends go through the
+// injected test sender (setCloudSender), never the real Graph API.
+process.env.WHATSAPP_ENABLED = "true";
+process.env.WHATSAPP_CLOUD_TOKEN = "test-token";
+process.env.WHATSAPP_PHONE_NUMBER_ID = "test-phone-id";
+process.env.WHATSAPP_CLOUD_BUSINESS_ACCOUNT_ID = "test-waba";
 process.env.WHATSAPP_APP_SECRET = "test-secret";
+process.env.WHATSAPP_CLOUD_TEST_RECIPIENT = "+15551230000";
 process.env.STUDENT_RATE_PER_HOUR = "100";

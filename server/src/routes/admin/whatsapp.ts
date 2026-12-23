@@ -3,8 +3,9 @@ import { z } from "zod";
 import { asyncHandler } from "../../http/helpers.js";
 import { requireRole } from "../../middleware/authContext.js";
 import { getSettings, updateSettings } from "../../settings/settingsService.js";
-import { whatsappConfigured } from "../../messaging/whatsappCloud.js";
+import { whatsappConfigured, verifyCloud, sendWhatsAppText, CloudSendError } from "../../messaging/whatsappCloud.js";
 import { whatsappWeb } from "../../messaging/whatsappWeb.js";
+import { env } from "../../config/env.js";
 import { badRequest } from "../../lib/errors.js";
 
 export const whatsappRouter = Router();
@@ -21,6 +22,37 @@ whatsappRouter.get(
       cloudConfigured: whatsappConfigured(),
       web, // { state, detail, qr (data URL or null), botId }
     });
+  }),
+);
+
+// Cloud API diagnostics (any admin): config state, phone, template approval.
+// Read-only; never exposes the token.
+whatsappRouter.get(
+  "/whatsapp/diagnostics",
+  asyncHandler(async (_req, res) => {
+    res.json({ ...(await verifyCloud()), testRecipientConfigured: Boolean(env.WHATSAPP_CLOUD_TEST_RECIPIENT) });
+  }),
+);
+
+// Send a test WhatsApp message — ONLY to the configured admin test recipient,
+// never a student number (super admin).
+whatsappRouter.post(
+  "/whatsapp/test",
+  requireRole("SUPER_ADMIN"),
+  asyncHandler(async (req, res) => {
+    const { to } = z.object({ to: z.string().optional() }).parse(req.body ?? {});
+    const recipient = env.WHATSAPP_CLOUD_TEST_RECIPIENT;
+    if (!recipient) throw badRequest("Set WHATSAPP_CLOUD_TEST_RECIPIENT to an admin number first.", "no_test_recipient");
+    if (to && to.replace(/\D/g, "") !== recipient.replace(/\D/g, ""))
+      throw badRequest("Test messages can only go to the configured test recipient.", "bad_recipient");
+    if (!whatsappConfigured()) throw badRequest("WhatsApp Cloud API is not configured.", "not_configured");
+    try {
+      const r = await sendWhatsAppText(recipient, "Adways Academy: WhatsApp Cloud API test message. If you received this, delivery is working.");
+      res.json({ ok: true, id: r.id });
+    } catch (err) {
+      const msg = err instanceof CloudSendError ? err.message : err instanceof Error ? err.message : String(err);
+      throw badRequest(msg.slice(0, 300), "test_failed");
+    }
   }),
 );
 

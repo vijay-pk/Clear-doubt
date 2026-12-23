@@ -1,5 +1,6 @@
 import express, { Router } from "express";
 import { verifyWebhookChallenge, verifyWebhookSignature } from "../messaging/whatsappCloud.js";
+import { processCloudWebhook } from "../messaging/cloudWebhook.js";
 import { logger } from "../lib/logger.js";
 
 // Mounted BEFORE the JSON body parser: the signature is computed over the raw body.
@@ -22,7 +23,13 @@ webhookRouter.post("/whatsapp", express.raw({ type: "*/*", limit: "1mb" }), (req
     logger.warn("whatsapp webhook: bad signature");
     return res.sendStatus(401);
   }
-  // Acknowledge fast; this platform is outbound-first (students use the portal).
-  // Inbound WhatsApp handling can be wired here later if two-way chat is enabled.
+  // Acknowledge fast, then process (delivery-status updates + 24h-window opens).
   res.sendStatus(200);
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw.toString("utf8"));
+  } catch {
+    return;
+  }
+  void processCloudWebhook(parsed);
 });

@@ -250,9 +250,7 @@ function WhatsAppCard() {
         </select>
       </Row>
 
-      {data.provider === "cloud" && (
-        <IntRow label="Cloud API" value={data.cloudConfigured ? "configured" : "set keys in env"} ok={data.cloudConfigured} />
-      )}
+      {data.provider === "cloud" && <CloudDiag isSuper={isSuper} configured={data.cloudConfigured} />}
 
       {data.provider === "web" && (
         <div className="mt-2 space-y-3">
@@ -288,5 +286,66 @@ function WhatsAppCard() {
       )}
       {!isSuper && <p className="mt-2 text-xs" style={{ color: "var(--text-soft)" }}>Only a super admin can change the WhatsApp backend.</p>}
     </Card>
+  );
+}
+
+interface CloudDiagnostics {
+  configured: boolean;
+  reachable: boolean;
+  phone?: string;
+  wabaId?: string;
+  templateName: string;
+  templateStatus: "APPROVED" | "PENDING" | "REJECTED" | "MISSING" | "UNKNOWN";
+  error?: string;
+  testRecipientConfigured: boolean;
+}
+
+function CloudDiag({ isSuper, configured }: { isSuper: boolean; configured: boolean }) {
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  const { data, isLoading, refetch } = useQuery({
+    queryKey: ["wa-diag"],
+    queryFn: async () => await api.get<CloudDiagnostics>("/admin/whatsapp/diagnostics"),
+    refetchInterval: 30000,
+  });
+
+  async function sendTest() {
+    setBusy(true);
+    try {
+      await api.post("/admin/whatsapp/test", {});
+      toast("Test message sent to the configured test recipient.", "success");
+    } catch (err) {
+      toast(err instanceof ApiError ? err.message : "Test failed", "error");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (isLoading || !data) return <div className="mt-2"><Skeleton className="h-16" /></div>;
+  const tplOk = data.templateStatus === "APPROVED";
+  return (
+    <div className="mt-2 space-y-1">
+      <IntRow label="Cloud API" value={configured ? "configured" : "set keys in env"} ok={configured} />
+      <IntRow label="Connection" value={data.reachable ? "reachable" : "unreachable"} ok={data.reachable} />
+      {data.phone && <IntRow label="Business number" value={data.phone} ok />}
+      <IntRow label={`Template "${data.templateName}"`} value={data.templateStatus.toLowerCase()} ok={tplOk} />
+      {data.error && <p className="text-xs text-red-500">{data.error}</p>}
+      {!tplOk && (
+        <p className="text-xs" style={{ color: "var(--text-soft)" }}>
+          Closed-window messages need this UTILITY template approved in Meta before they can be delivered.
+        </p>
+      )}
+      {isSuper && (
+        <div className="flex items-center gap-2 pt-1">
+          <Button loading={busy} disabled={!data.testRecipientConfigured || !configured} onClick={sendTest}>
+            Send test WhatsApp
+          </Button>
+          <Button variant="ghost" onClick={() => refetch()}>Refresh</Button>
+          {!data.testRecipientConfigured && (
+            <span className="text-xs" style={{ color: "var(--text-soft)" }}>Set WHATSAPP_CLOUD_TEST_RECIPIENT to test.</span>
+          )}
+        </div>
+      )}
+    </div>
   );
 }

@@ -33,6 +33,7 @@ const createSchema = z.object({
   name: z.string().min(2).max(80),
   email: z.string().email(),
   phone: z.string().max(30).optional(),
+  whatsappConsent: z.boolean().optional(),
   studentIdNo: z.string().max(60).optional(),
   durationDays: z.number().int().positive().max(3650).optional(),
   customExpiresAt: z.string().datetime().optional(),
@@ -156,6 +157,7 @@ studentsRouter.patch(
       .object({
         name: z.string().max(80).optional(),
         phone: z.string().max(30).nullable().optional(),
+        whatsappConsent: z.boolean().optional(),
         studentIdNo: z.string().max(60).nullable().optional(),
         adminNotes: z.string().max(2000).nullable().optional(),
       })

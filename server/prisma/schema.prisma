@@ -75,9 +75,13 @@ enum DeliveryChannel {
 
 enum DeliveryStatus {
   PENDING
+  QUEUED
   SENDING
   SENT
+  DELIVERED
+  READ
   FAILED
+  BLOCKED
   SKIPPED
 }
 
@@ -106,6 +110,12 @@ model User {
   role          Role       @default(STUDENT)
   name          String
   phone         String? // optional WhatsApp E.164, students only
+  // WhatsApp opt-in: a student only receives WhatsApp messages after consent.
+  whatsappConsent     Boolean   @default(false)
+  whatsappConsentAt   DateTime?
+  // Last inbound WhatsApp message from this student (opens the 24h customer-service
+  // window). Set by the Cloud API webhook; null = window treated as closed.
+  whatsappLastInboundAt DateTime?
   emailVerified Boolean    @default(false)
   status        UserStatus @default(ACTIVE)
   createdAt     DateTime   @default(now())
@@ -309,11 +319,15 @@ model DeliveryLog {
   providerMessageId String?
   attempts       Int             @default(0)
   error          String?
+  // WHATSAPP: true when sent via an approved template (24h window closed).
+  templateUsed   Boolean         @default(false)
+  lastAttemptAt  DateTime?
   createdAt      DateTime        @default(now())
   sentAt         DateTime?
 
   @@index([draftId])
   @@index([status])
+  @@index([providerMessageId])
 }
 
 model ApprovedAnswer {
