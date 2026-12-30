@@ -10,6 +10,8 @@ interface Settings {
   replyMode: Mode; autoReplyPaused: boolean; autoReplyMinConfidence: number;
   autoReplyRequireEvidence: boolean; autoReplyImagesAllowed: boolean; defaultDeliveryChannels: string[];
   newMessageNotifyEnabled: boolean; newMessageNotifyEmail: string;
+  slaHours: number; slaWeekendExcluded: boolean; slaTimezone: string;
+  escalationThresholdHours: number; escalationRecipient: string;
 }
 interface Integrations {
   aiProvider: string; embeddingProvider: string; emailProvider: string; emailConfigured: boolean;
@@ -107,6 +109,22 @@ export default function Settings() {
               onChange={(v) => patch({ defaultDeliveryChannels: v ? [...s.defaultDeliveryChannels, ch] : s.defaultDeliveryChannels.filter((c) => c !== ch) })} />
           );
         })}
+      </Card>
+
+      {/* Response SLA (display-only) */}
+      <Card>
+        <div className="mb-1 font-medium">Response SLA</div>
+        <p className="mb-3 text-sm" style={{ color: "var(--text-soft)" }}>
+          Each question gets a deadline fixed at submission. Admins see an urgent warning at 24h remaining; an escalation email is sent once at 12h remaining.
+        </p>
+        <IntRow label="Response SLA" value={`${s.slaHours} hours`} ok />
+        <IntRow label="Weekend exclusion" value={s.slaWeekendExcluded ? "Saturday & Sunday" : "none"} ok />
+        <IntRow label="Timezone" value={s.slaTimezone} ok />
+        <IntRow label="Escalation threshold" value={`${s.escalationThresholdHours}h before deadline`} ok />
+        <IntRow label="Escalation recipient" value={s.escalationRecipient} ok />
+        <p className="mt-3 text-xs" style={{ color: "var(--text-soft)" }}>
+          Deadlines are fixed per question at submission and are not recalculated if these values change.
+        </p>
       </Card>
 
       {/* New message email notifications */}

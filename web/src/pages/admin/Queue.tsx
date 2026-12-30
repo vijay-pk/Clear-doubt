@@ -2,25 +2,56 @@ import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError } from "../../lib/api";
 import { useToast } from "../../lib/toast";
-import { fmtSubmittedIST } from "../../lib/time";
+import { fmtSubmittedIST, fmtRemaining } from "../../lib/time";
 import { Card, Button, Textarea, Badge, Skeleton, EmptyState } from "../../components/ui";
 
+type SlaStatus = "ON_TIME" | "DUE_SOON" | "OVERDUE" | "ANSWERED" | "DELIVERY_FAILED";
+interface Sla {
+  submittedAt: string; responseDeadlineAt: string | null; deliveredAt: string | null;
+  remainingMs: number | null; status: SlaStatus;
+}
 interface QueueDraft {
   id: string; confidence: number; evidenceSufficient: boolean; isClarification: boolean; answerText: string | null; createdAt: string;
   doubt: { student: { name: string; email: string } };
   questionMessage: { body: string; createdAt: string; attachments: { id: string; mimeType: string; status: string }[] };
   _count: { citations: number };
+  sla?: Sla;
 }
 interface Citation { id: string; snippet: string; score: number; }
 interface ThreadMsg { id: string; sender: "STUDENT" | "TUTOR" | "SYSTEM"; body: string; createdAt: string; attachments?: { id: string; originalName: string }[]; }
 interface DraftDetail extends QueueDraft {
   editedText: string | null;
+  preEnhanceText: string | null;
   citations: Citation[];
   questionMessage: QueueDraft["questionMessage"] & { attachments: { id: string; mimeType: string; status: string; ocrText?: string | null }[] };
   doubt: QueueDraft["doubt"] & { messages: ThreadMsg[] };
 }
 
 const submittedOn = (iso: string | undefined) => `Submitted on: ${fmtSubmittedIST(iso)}`;
+
+const SLA_TONE: Record<SlaStatus, "green" | "amber" | "red"> = {
+  ON_TIME: "green", DUE_SOON: "amber", OVERDUE: "red", ANSWERED: "green", DELIVERY_FAILED: "red",
+};
+const SLA_LABEL: Record<SlaStatus, string> = {
+  ON_TIME: "On time", DUE_SOON: "Due soon", OVERDUE: "Overdue", ANSWERED: "Answered", DELIVERY_FAILED: "Delivery failed",
+};
+
+function SlaInfo({ sla }: { sla?: Sla }) {
+  if (!sla) return null;
+  const pending = sla.status !== "ANSWERED";
+  const remaining = sla.remainingMs ?? 0;
+  return (
+    <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs" style={{ color: "var(--text-soft)" }}>
+      {sla.responseDeadlineAt && <span>Deadline: {fmtSubmittedIST(sla.responseDeadlineAt)}</span>}
+      {pending && sla.responseDeadlineAt && (
+        <span style={remaining <= 0 ? { color: "#ef4444", fontWeight: 600 } : undefined}>
+          {remaining > 0 ? `Remaining: ${fmtRemaining(remaining)}` : "Overdue"}
+        </span>
+      )}
+      <Badge tone={SLA_TONE[sla.status]}>{SLA_LABEL[sla.status]}</Badge>
+    </div>
+  );
+}
 
 export default function Queue() {
   const qc = useQueryClient();
@@ -66,6 +97,7 @@ function QueueCard({ d, open, onToggle, onDone }: { d: QueueDraft; open: boolean
             <div className="mb-1 text-xs" style={{ color: "var(--text-soft)" }}>{submittedOn(d.questionMessage.createdAt)}</div>
             <div className="line-clamp-2 text-[15px] font-medium">{d.questionMessage.body}</div>
             <div className="mt-1 text-xs" style={{ color: "var(--text-soft)" }}>{d.doubt.student.name} · {d.doubt.student.email}</div>
+            <SlaInfo sla={d.sla} />
           </div>
           <div className="flex shrink-0 flex-col items-end gap-1">
             {d.isClarification ? <Badge tone="blue">Clarification</Badge> : d.evidenceSufficient ? <Badge tone="green">Course-backed</Badge> : <Badge tone="amber">General</Badge>}
@@ -90,7 +122,6 @@ function DraftEditor({ id, onDone, onDirty }: { id: string; onDone: () => void; 
   // The editor holds the admin's working answer (editedText), NOT the original AI
   // draft — the two are kept separate. Starts from a saved draft, else blank.
   const [answer, setAnswer] = useState<string | null>(null);
-  const [preEnhance, setPreEnhance] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [lightbox, setLightbox] = useState<string | null>(null);
   const [detailsMode, setDetailsMode] = useState(false);
@@ -141,6 +172,10 @@ function DraftEditor({ id, onDone, onDirty }: { id: string; onDone: () => void; 
     }
   }
 
+  // Enhancement is persisted server-side (editedText := enhanced, with a snapshot in
+  // preEnhanceText for Undo), so the enhanced text — not the original typed text — is
+  // what Approve & Send delivers, even after a refresh/logout. On Groq failure the
+  // typed text is already saved, so nothing is lost.
   async function enhance() {
     if (!current.trim()) {
       toast("Please write an answer before using AI enhancement.", "error");
@@ -148,12 +183,26 @@ function DraftEditor({ id, onDone, onDirty }: { id: string; onDone: () => void; 
     }
     setBusy("enhance");
     try {
-      const { enhanced } = await api.post<{ enhanced: string }>(`/admin/drafts/${id}/enhance`, { text: current });
-      setPreEnhance(current); // snapshot for undo (does not erase on failure)
-      setAnswer(enhanced);
-      toast("Enhanced. Review and edit as needed.", "success");
+      await api.post<{ enhanced: string }>(`/admin/drafts/${id}/enhance`, { text: current });
+      await qc.invalidateQueries({ queryKey: ["draft", id] });
+      setAnswer(null); // resync editor to the persisted enhanced text
+      toast("Enhanced and saved. Review and edit as needed.", "success");
     } catch (err) {
       toast(err instanceof ApiError ? err.message : "Enhancement failed", "error");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function undoEnhance() {
+    setBusy("undo");
+    try {
+      await api.post(`/admin/drafts/${id}/undo-enhance`, {});
+      await qc.invalidateQueries({ queryKey: ["draft", id] });
+      setAnswer(null); // resync to the restored pre-enhancement text
+      toast("Reverted to your original answer.", "info");
+    } catch (err) {
+      toast(err instanceof ApiError ? err.message : "Could not undo", "error");
     } finally {
       setBusy(null);
     }
@@ -236,8 +285,8 @@ function DraftEditor({ id, onDone, onDirty }: { id: string; onDone: () => void; 
         <div className="mt-2 flex flex-wrap gap-2">
           <Button onClick={enhance} loading={busy === "enhance"} disabled={busy !== null}>Enhance with AI</Button>
           <Button variant="secondary" onClick={saveDraft} loading={busy === "save"}>Save draft</Button>
-          {preEnhance !== null && (
-            <Button variant="secondary" onClick={() => { setAnswer(preEnhance); setPreEnhance(null); }}>Undo enhancement</Button>
+          {data.preEnhanceText !== null && (
+            <Button variant="secondary" onClick={undoEnhance} loading={busy === "undo"} disabled={busy !== null}>Undo enhancement</Button>
           )}
           <Button variant="secondary" onClick={() => { if (window.confirm("Clear the answer editor? The student question is kept.")) setAnswer(""); }}>Clear</Button>
         </div>

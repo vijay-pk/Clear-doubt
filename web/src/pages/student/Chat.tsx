@@ -6,11 +6,12 @@ import { useToast } from "../../lib/toast";
 import { useDropzone } from "../../lib/useDropzone";
 import { Button, Textarea, Badge, Spinner, EmptyState, Skeleton } from "../../components/ui";
 import AccountSettings from "../../components/AccountSettings";
+import { fmtRemaining, fmtDeadlineIST } from "../../lib/time";
 
-interface DoubtSummary { id: string; title: string; status: string; updatedAt: string; }
+interface DoubtSummary { id: string; title: string; status: string; updatedAt: string; createdAt?: string; responseDeadlineAt?: string | null; deliveredAt?: string | null; }
 interface Attachment { id: string; mimeType: string; originalName: string; status: string; }
 interface Message { id: string; sender: "STUDENT" | "TUTOR" | "SYSTEM"; kind: string; body: string; createdAt: string; attachments?: Attachment[]; }
-interface DoubtDetail { id: string; title: string; status: string; messages: Message[]; }
+interface DoubtDetail { id: string; title: string; status: string; messages: Message[]; createdAt?: string; responseDeadlineAt?: string | null; deliveredAt?: string | null; }
 
 const statusTone: Record<string, "amber" | "green" | "blue" | "neutral"> = {
   OPEN: "amber", AWAITING_STUDENT: "blue", ANSWERED: "green", CLOSED: "neutral",
@@ -26,6 +27,8 @@ export default function Chat() {
   const [selected, setSelected] = useState<string | "new" | null>(null);
   // Land directly in the chat (composer visible) like a messaging app.
   const [mobileThread, setMobileThread] = useState(true);
+  // Confirmation popup shown right after a successful submission.
+  const [justSubmitted, setJustSubmitted] = useState<{ deadline: string | null } | null>(null);
 
   const { data: list, isLoading } = useQuery({
     queryKey: ["doubts"],
@@ -59,6 +62,7 @@ export default function Chat() {
       )}
       {user && user.role === "STUDENT" && !user.phone && <WhatsAppNumberBanner />}
       {settingsOpen && <AccountSettings onClose={() => setSettingsOpen(false)} />}
+      {justSubmitted && <SubmittedPopup deadline={justSubmitted.deadline} onClose={() => setJustSubmitted(null)} />}
 
       <div className="grid flex-1 overflow-hidden md:grid-cols-[300px_1fr]">
         {/* Doubt list */}
@@ -90,7 +94,7 @@ export default function Chat() {
           ) : (
             <NewDoubt
               onBack={() => setMobileThread(false)}
-              onCreated={(id) => { qc.invalidateQueries({ queryKey: ["doubts"] }); setSelected(id); }}
+              onCreated={(id, deadline) => { qc.invalidateQueries({ queryKey: ["doubts"] }); setSelected(id); setJustSubmitted({ deadline }); }}
             />
           )}
         </section>
@@ -207,16 +211,16 @@ function Composer({ onSend, disabled }: { onSend: (body: string, image: File | n
   );
 }
 
-function NewDoubt({ onCreated, onBack }: { onCreated: (id: string) => void; onBack: () => void }) {
+function NewDoubt({ onCreated, onBack }: { onCreated: (id: string, deadline: string | null) => void; onBack: () => void }) {
   const toast = useToast();
   async function create(body: string, image: File | null) {
     try {
       const form = new FormData();
       form.append("body", body);
       if (image) form.append("image", image);
-      const res = await api.post<{ doubt: { id: string } }>("/doubts", form);
+      const res = await api.post<{ doubt: { id: string; responseDeadlineAt?: string | null } }>("/doubts", form);
       toast("Doubt submitted. A tutor will answer soon.", "success");
-      onCreated(res.doubt.id);
+      onCreated(res.doubt.id, res.doubt.responseDeadlineAt ?? null);
     } catch (err) {
       toast(err instanceof ApiError ? err.message : "Could not submit", "error");
     }
@@ -260,6 +264,9 @@ function Thread({ doubtId, onBack }: { doubtId: string; onBack: () => void }) {
   return (
     <div className="flex h-full flex-col">
       <ThreadHeader title={data?.title ?? "…"} status={data?.status ?? "OPEN"} onBack={onBack} />
+      {data && (
+        <CountdownBanner deadline={data.responseDeadlineAt} delivered={data.deliveredAt} status={data.status} />
+      )}
       <div className="flex-1 space-y-3 overflow-y-auto p-4">
         {isLoading ? (
           <Skeleton className="h-16 w-2/3" />
@@ -284,6 +291,80 @@ function ThreadHeader({ title, status, onBack }: { title: string; status: string
       <button onClick={onBack} className="md:hidden" style={{ color: "var(--color-brand)" }}>‹ Back</button>
       <div className="line-clamp-1 flex-1 font-medium">{title}</div>
       <Badge tone={statusTone[status]}>{statusLabel[status]}</Badge>
+    </div>
+  );
+}
+
+// Re-render every second while active (so the countdown ticks). Stops when done.
+function useTick(active: boolean): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!active) return;
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [active]);
+  return now;
+}
+
+// A doubt is complete once a tutor response has been delivered to the portal
+// (deliveredAt / ANSWERED / AWAITING_STUDENT / CLOSED) — approval alone never counts.
+function isDelivered(status?: string, delivered?: string | null): boolean {
+  return Boolean(delivered) || status === "ANSWERED" || status === "AWAITING_STUDENT" || status === "CLOSED";
+}
+
+// Live countdown shown in the thread header, driven by the backend deadline so it is
+// identical across devices and survives refresh/logout.
+function CountdownBanner({ deadline, delivered, status }: { deadline?: string | null; delivered?: string | null; status?: string }) {
+  const done = isDelivered(status, delivered);
+  const now = useTick(!done && Boolean(deadline));
+  if (!deadline) return null;
+
+  let text: string;
+  let tone: { bg: string; fg: string };
+  if (done) {
+    text = "Your question has been answered.";
+    tone = { bg: "color-mix(in srgb, #10b981 14%, var(--surface))", fg: "var(--text)" };
+  } else {
+    const remaining = new Date(deadline).getTime() - now;
+    if (remaining <= 0) {
+      text = "Your question is taking longer than expected. Our team is working on it.";
+      tone = { bg: "color-mix(in srgb, #f59e0b 16%, var(--surface))", fg: "var(--text)" };
+    } else {
+      text = `Your answer is expected within: ${fmtRemaining(remaining)}`;
+      tone = { bg: "var(--surface-2)", fg: "var(--text)" };
+    }
+  }
+  return (
+    <div className="px-4 py-2 text-center text-sm" style={{ borderBottom: "1px solid var(--border)", background: tone.bg, color: tone.fg }}>
+      {text}
+    </div>
+  );
+}
+
+// Confirmation popup shown immediately after a successful submission.
+function SubmittedPopup({ deadline, onClose }: { deadline: string | null; onClose: () => void }) {
+  const now = useTick(Boolean(deadline));
+  const remaining = deadline ? new Date(deadline).getTime() - now : 0;
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: "rgba(0,0,0,.45)" }} onClick={onClose}>
+      <div className="w-full max-w-md rounded-2xl p-6 text-center" style={{ background: "var(--surface)", boxShadow: "var(--shadow)" }} onClick={(e) => e.stopPropagation()}>
+        <div className="mb-2 text-3xl">✅</div>
+        <h2 className="text-lg font-semibold">Your question has been received!</h2>
+        <p className="mt-2 text-sm" style={{ color: "var(--text-soft)" }}>
+          Our admin will review your question and provide an answer within 48 hours, excluding Saturdays and Sundays.
+        </p>
+        {deadline && (
+          <>
+            <p className="mt-4 text-sm" style={{ color: "var(--text-soft)" }}>Your expected response time:</p>
+            <div className="mt-1 text-lg font-semibold tabular-nums" style={{ color: "var(--color-brand)" }}>
+              {remaining > 0 ? fmtRemaining(remaining) : "Being reviewed now"}
+            </div>
+            <p className="mt-1 text-xs" style={{ color: "var(--text-soft)" }}>Expected by {fmtDeadlineIST(deadline)}</p>
+          </>
+        )}
+        <p className="mt-4 text-sm" style={{ color: "var(--text-soft)" }}>Thank you for your patience.<br />Adways Academy Team</p>
+        <Button className="mt-5 w-full" onClick={onClose}>Got it</Button>
+      </div>
     </div>
   );
 }

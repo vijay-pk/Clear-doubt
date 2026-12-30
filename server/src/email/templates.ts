@@ -133,6 +133,41 @@ export function answerEmail(to: string, name: string, question: string, answer: 
   };
 }
 
+// Internal escalation alert to the admin when a doubt is within 12h of its SLA
+// deadline and still undelivered. Contains the student's name/email, the original
+// question, submission time and deadline (IST). No credentials or secrets.
+export function doubtEscalationEmail(
+  to: string,
+  d: { studentName: string; studentEmail: string; question: string; submittedIst: string; deadlineIst: string; queueUrl: string },
+): EmailMessage {
+  const rows = [
+    ["Student name", escapeHtml(d.studentName)],
+    ["Student email", escapeHtml(d.studentEmail)],
+    ["Submitted at", escapeHtml(d.submittedIst)],
+    ["Expected deadline", escapeHtml(d.deadlineIst)],
+    ["Remaining time", "12 hours or less"],
+    ["Status", "Pending admin response"],
+  ]
+    .map(([k, v]) => `<tr><td style="padding:6px 0;color:#86868b;">${k}</td><td style="padding:6px 0;text-align:right;font-weight:600;">${v}</td></tr>`)
+    .join("");
+  return {
+    to,
+    subject: `URGENT: Student Doubt Pending — ${d.studentName}`,
+    html: layout(
+      "Student doubt pending",
+      `<p>Hello Admin,</p>
+       <p>A student's doubt is still unanswered and is approaching its response deadline.</p>
+       <table style="width:100%;border-collapse:collapse;margin:12px 0;font-size:15px;">${rows}</table>
+       <p style="color:#86868b;margin-bottom:4px;">Question:</p>
+       <blockquote style="margin:0 0 16px;padding:10px 14px;background:#f5f5f7;border-radius:12px;white-space:pre-wrap;">${escapeHtml(d.question)}</blockquote>
+       ${button(d.queueUrl, "Open Approval Queue")}
+       <p style="color:#86868b;font-size:13px;">Please review this question and send the answer before the deadline.</p>
+       <p style="color:#86868b;font-size:13px;margin-top:16px;">Regards,<br/>${BRAND} Doubt Clearing System</p>`,
+    ),
+    text: `Hello Admin,\n\nA student's doubt is still unanswered and is approaching its response deadline.\n\nStudent Name: ${d.studentName}\nStudent Email: ${d.studentEmail}\nSubmitted At: ${d.submittedIst}\nExpected Response Deadline: ${d.deadlineIst}\nRemaining Time: 12 hours or less\nStatus: Pending Admin Response\n\nQuestion:\n${d.question}\n\nPlease review this question and send the answer before the deadline.\nOpen Approval Queue: ${d.queueUrl}\n\nRegards,\n${BRAND} Doubt Clearing System`,
+  };
+}
+
 function escapeHtml(s: string): string {
   return s
     .replace(/&/g, "&amp;")

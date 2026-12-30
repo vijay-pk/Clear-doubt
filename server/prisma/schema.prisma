@@ -209,11 +209,25 @@ model Doubt {
   createdAt DateTime    @default(now())
   updatedAt DateTime    @updatedAt
 
+  // Response SLA (computed once at creation from createdAt; never reset). Business-day
+  // deadline in IST. deliveredAt is the single completion signal (set when the answer is
+  // delivered to the student via the WEBSITE channel) — not admin approval.
+  responseDeadlineAt     DateTime?
+  deliveredAt            DateTime?
+  // One-time 12h-before-deadline escalation email to the configured recipient.
+  escalationTriggeredAt  DateTime?
+  escalationEmailStatus  EmailStatus?
+  escalationEmailMessageId String?
+  escalationError        String?
+  escalationAttempts     Int         @default(0)
+
   messages DoubtMessage[]
   drafts   ResponseDraft[]
 
   @@index([studentId])
   @@index([status])
+  @@index([deliveredAt])
+  @@index([responseDeadlineAt])
 }
 
 model DoubtMessage {
@@ -259,6 +273,7 @@ model ResponseDraft {
   status            DraftStatus @default(DRAFTING)
   answerText        String?
   editedText        String? // admin edit, overrides answerText when sending
+  preEnhanceText    String? // snapshot of editedText before "Enhance with AI", for Undo
   isClarification   Boolean     @default(false)
   evidenceSufficient Boolean    @default(false)
   confidence        Float       @default(0)

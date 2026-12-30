@@ -2,7 +2,8 @@ import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../../db/prisma.js";
 import { asyncHandler } from "../../http/helpers.js";
-import { approveDraft, rejectDraft, saveDraftText, enhanceDraft, requestMoreDetails } from "../../responses/approvalService.js";
+import { approveDraft, rejectDraft, saveDraftText, enhanceDraft, undoEnhance, requestMoreDetails } from "../../responses/approvalService.js";
+import { slaStatus } from "../../sla/deadline.js";
 import { promoteDraft } from "../../responses/approvedAnswerService.js";
 import { notFound } from "../../lib/errors.js";
 
@@ -22,7 +23,18 @@ draftsRouter.get(
         _count: { select: { citations: true } },
       },
     });
-    res.json({ drafts });
+    const now = new Date();
+    const withSla = drafts.map((d) => ({
+      ...d,
+      sla: {
+        submittedAt: d.doubt.createdAt,
+        responseDeadlineAt: d.doubt.responseDeadlineAt,
+        deliveredAt: d.doubt.deliveredAt,
+        remainingMs: d.doubt.responseDeadlineAt ? d.doubt.responseDeadlineAt.getTime() - now.getTime() : null,
+        status: slaStatus({ deliveredAt: d.doubt.deliveredAt, responseDeadlineAt: d.doubt.responseDeadlineAt }, now),
+      },
+    }));
+    res.json({ drafts: withSla });
   }),
 );
 
@@ -82,6 +94,15 @@ draftsRouter.post(
     const { text } = z.object({ text: z.string().max(8000) }).parse(req.body ?? {});
     const enhanced = await enhanceDraft(String(req.params.id), req.user!.id, text);
     res.json({ enhanced });
+  }),
+);
+
+// Undo the last AI enhancement, restoring the exact pre-enhancement text.
+draftsRouter.post(
+  "/drafts/:id/undo-enhance",
+  asyncHandler(async (req, res) => {
+    const editedText = await undoEnhance(String(req.params.id), req.user!.id);
+    res.json({ editedText });
   }),
 );
 

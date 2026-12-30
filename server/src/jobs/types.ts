@@ -6,6 +6,7 @@ export type JobType =
   | "deliverMessage"
   | "retention"
   | "expireSweep"
+  | "slaSweep"
   | "deleteStudent";
 
 export interface JobContext {

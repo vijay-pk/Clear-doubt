@@ -81,7 +81,15 @@ async function deliverWebsite(draftId: string, doubtId: string, text: string, is
       data: { doubtId, sender: "TUTOR", kind: "TEXT", body: text },
     });
     // A clarification request leaves the doubt waiting on the student's reply.
-    await tx.doubt.update({ where: { id: doubtId }, data: { status: isClarification ? "AWAITING_STUDENT" : "ANSWERED" } });
+    // deliveredAt is the SLA completion signal: a tutor response reached the student
+    // portal. Set once; later re-runs keep the original delivery time.
+    await tx.doubt.update({
+      where: { id: doubtId },
+      data: {
+        status: isClarification ? "AWAITING_STUDENT" : "ANSWERED",
+        deliveredAt: existing?.sentAt ?? new Date(),
+      },
+    });
     await tx.deliveryLog.upsert({
       where: { idempotencyKey },
       create: { draftId, channel: "WEBSITE", status: "SENT", idempotencyKey, sentAt: new Date() },

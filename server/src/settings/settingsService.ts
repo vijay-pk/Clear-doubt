@@ -29,6 +29,14 @@ export interface PlatformSettings {
   // carries no student/question details — just a "new message" ping.
   newMessageNotifyEnabled: boolean;
   newMessageNotifyEmail: string;
+  // Response SLA (display-only in the admin UI; deadlines are fixed per doubt at
+  // submission and never recalculated). escalationRecipient receives the one-time
+  // 12h-before-deadline alert and is read at send time.
+  slaHours: number;
+  slaWeekendExcluded: boolean;
+  slaTimezone: string;
+  escalationThresholdHours: number;
+  escalationRecipient: string;
 }
 
 const DEFAULTS: PlatformSettings = {
@@ -46,6 +54,11 @@ const DEFAULTS: PlatformSettings = {
   studentTempPassword: "MPBA@123",
   newMessageNotifyEnabled: false,
   newMessageNotifyEmail: "",
+  slaHours: 48,
+  slaWeekendExcluded: true,
+  slaTimezone: "Asia/Kolkata",
+  escalationThresholdHours: 12,
+  escalationRecipient: "ameen.m@adways.in",
 };
 
 const KEY = "platform";

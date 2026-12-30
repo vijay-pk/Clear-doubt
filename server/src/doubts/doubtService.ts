@@ -4,6 +4,7 @@ import { env } from "../config/env.js";
 import { getStorage } from "../storage/storage.js";
 import { enqueue } from "../jobs/queue.js";
 import { writeAudit } from "../audit/audit.js";
+import { businessDeadline } from "../sla/deadline.js";
 import { badRequest, forbidden, notFound, tooMany } from "../lib/errors.js";
 
 export interface ImageInput {
@@ -69,6 +70,11 @@ export async function createDoubt(
   });
   const message = doubt.messages[0]!;
 
+  // Fix the SLA deadline once, from the persisted submission time. Never recomputed.
+  const responseDeadlineAt = businessDeadline(doubt.createdAt);
+  await prisma.doubt.update({ where: { id: doubt.id }, data: { responseDeadlineAt } });
+  doubt.responseDeadlineAt = responseDeadlineAt;
+
   if (input.image) {
     const att = await storeImage(studentId, input.image, message.id);
     await enqueue("processImage", { attachmentId: att.id }, { dedupeKey: `img:${message.id}` });
@@ -115,7 +121,10 @@ export async function listDoubts(studentId: string) {
   return prisma.doubt.findMany({
     where: { studentId },
     orderBy: { updatedAt: "desc" },
-    select: { id: true, title: true, status: true, createdAt: true, updatedAt: true },
+    select: {
+      id: true, title: true, status: true, createdAt: true, updatedAt: true,
+      responseDeadlineAt: true, deliveredAt: true,
+    },
   });
 }
 

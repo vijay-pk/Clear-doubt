@@ -111,13 +111,40 @@ export async function saveDraftText(draftId: string, adminId: string, editedText
   await writeAudit({ actorId: adminId, action: "draft.save", entityType: "ResponseDraft", entityId: draftId });
 }
 
-// Improve the admin's typed answer with AI. Returns the enhanced text (not saved),
-// so the admin can edit it further before saving or approving.
+// Improve the admin's typed answer with AI and PERSIST it, so the enhanced text —
+// not the original typed text — is what Approve & Send delivers, even across a
+// refresh/logout. The pre-enhancement text is snapshotted into preEnhanceText for
+// Undo. The student's question is never touched.
 export async function enhanceDraft(draftId: string, adminId: string, text: string): Promise<string> {
   const draft = await loadPending(draftId);
-  const enhanced = await enhanceDraftAnswer(draft.questionMessageId, text);
+  const typed = text.trim();
+  if (!typed) throw badRequest("Write your answer before enhancing.", "empty_answer");
+
+  // Persist the typed text first: if Groq fails below, the admin's input is already
+  // saved as editedText and nothing is lost.
+  await prisma.responseDraft.update({ where: { id: draft.id }, data: { editedText: typed } });
+
+  const enhanced = (await enhanceDraftAnswer(draft.questionMessageId, typed)).trim();
+
+  await prisma.responseDraft.update({
+    where: { id: draft.id },
+    data: { editedText: enhanced, preEnhanceText: typed },
+  });
   await writeAudit({ actorId: adminId, action: "draft.enhance", entityType: "ResponseDraft", entityId: draftId });
   return enhanced;
+}
+
+// Restore the exact pre-enhancement text (Undo Enhancement). Survives reload because
+// the snapshot lives in the DB. No-op (returns current text) if nothing to undo.
+export async function undoEnhance(draftId: string, adminId: string): Promise<string> {
+  const draft = await loadPending(draftId);
+  if (draft.preEnhanceText === null) return (draft.editedText ?? "").trim();
+  await prisma.responseDraft.update({
+    where: { id: draft.id },
+    data: { editedText: draft.preEnhanceText, preEnhanceText: null },
+  });
+  await writeAudit({ actorId: adminId, action: "draft.undo_enhance", entityType: "ResponseDraft", entityId: draftId });
+  return draft.preEnhanceText.trim();
 }
 
 // Send a "please share more details" request to the student instead of an answer.

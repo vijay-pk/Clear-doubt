@@ -76,19 +76,64 @@ describe("mandatory approval workflow", () => {
     expect(await prisma.doubtMessage.findUnique({ where: { id: draft.questionMessageId } })).toBeTruthy();
   });
 
-  it("enhance improves the admin text (preserves it) and never changes the question", async () => {
+  it("enhance persists the enhanced text, snapshots the original for undo, never changes the question", async () => {
     const { draftId } = await studentDoubt("en@test.local", "Enhance me");
     const { a: admin, csrf } = await loginAsAdmin();
     const before = await prisma.responseDraft.findUniqueOrThrow({ where: { id: draftId } });
     const res = await admin.post(`/api/admin/drafts/${draftId}/enhance`).set("X-CSRF-Token", csrf).send({ text: "supply  goes   up price down" });
     expect(res.status).toBe(200);
-    // mock enhancer keeps the original words
     expect(res.body.enhanced).toContain("supply");
     expect(res.body.enhanced).toContain("price down");
-    // enhance does not persist or change the question/draft
+    // The enhanced text is now PERSISTED as editedText (so it survives reload/logout),
+    // with the typed text snapshotted for undo. The student question is untouched.
     const after = await prisma.responseDraft.findUniqueOrThrow({ where: { id: draftId } });
-    expect(after.editedText).toBe(before.editedText);
+    expect(after.editedText).toBe(res.body.enhanced);
+    expect(after.preEnhanceText).toBe("supply  goes   up price down");
     expect(after.questionMessageId).toBe(before.questionMessageId);
+  });
+
+  it("the enhanced answer survives reload and is exactly what approve sends", async () => {
+    const { doubtId, draftId } = await studentDoubt("en-reload@test.local", "Reload safe");
+    const { a: admin, csrf } = await loginAsAdmin();
+    const enh = await admin.post(`/api/admin/drafts/${draftId}/enhance`).set("X-CSRF-Token", csrf).send({ text: "my own answer" });
+    // Simulate a fresh page load: re-fetch the draft; editedText is the enhanced text.
+    const reloaded = await admin.get(`/api/admin/drafts/${draftId}`);
+    expect(reloaded.body.draft.editedText).toBe(enh.body.enhanced);
+    // Approve WITHOUT sending editedText (as a reloaded client would) → sends enhanced.
+    await admin.post(`/api/admin/drafts/${draftId}/approve`).set("X-CSRF-Token", csrf).send({});
+    await runDueJobs();
+    const doubt = await prisma.doubt.findUniqueOrThrow({ where: { id: doubtId }, include: { messages: true } });
+    expect(doubt.messages.find((m) => m.sender === "TUTOR")?.body).toBe(enh.body.enhanced);
+  });
+
+  it("undo enhancement restores the exact pre-enhancement text", async () => {
+    const { draftId } = await studentDoubt("en-undo@test.local", "Undo me");
+    const { a: admin, csrf } = await loginAsAdmin();
+    await admin.post(`/api/admin/drafts/${draftId}/enhance`).set("X-CSRF-Token", csrf).send({ text: "original typed text" });
+    const undo = await admin.post(`/api/admin/drafts/${draftId}/undo-enhance`).set("X-CSRF-Token", csrf).send({});
+    expect(undo.status).toBe(200);
+    expect(undo.body.editedText).toBe("original typed text");
+    const after = await prisma.responseDraft.findUniqueOrThrow({ where: { id: draftId } });
+    expect(after.editedText).toBe("original typed text");
+    expect(after.preEnhanceText).toBeNull();
+  });
+
+  it("AI enhancement failure preserves the admin's typed answer (not lost, not auto-sent)", async () => {
+    const { draftId } = await studentDoubt("en-fail@test.local", "Fail safe");
+    const { a: admin, csrf } = await loginAsAdmin();
+    const { getAI, setAI } = await import("../src/ai/getAI.js");
+    const real = getAI();
+    setAI({ ...real, enhanceAnswer: async () => { throw new Error("groq down"); } } as never);
+    try {
+      const res = await admin.post(`/api/admin/drafts/${draftId}/enhance`).set("X-CSRF-Token", csrf).send({ text: "keep this answer" });
+      expect(res.status).toBeGreaterThanOrEqual(500);
+    } finally {
+      setAI(real);
+    }
+    // Typed text was saved before the AI call, so it is preserved; no enhancement snapshot.
+    const after = await prisma.responseDraft.findUniqueOrThrow({ where: { id: draftId } });
+    expect(after.editedText).toBe("keep this answer");
+    expect(after.preEnhanceText).toBeNull();
   });
 
   it("enhance with empty text is rejected (never calls the model empty)", async () => {

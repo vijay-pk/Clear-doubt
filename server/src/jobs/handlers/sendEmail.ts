@@ -1,6 +1,7 @@
 import { prisma } from "../../db/prisma.js";
 import { getEmailProvider } from "../../email/emailService.js";
-import { answerEmail, answerReadyNotice, verificationEmail, passwordResetEmail, credentialEmail, newDoubtNotification } from "../../email/templates.js";
+import { answerEmail, answerReadyNotice, verificationEmail, passwordResetEmail, credentialEmail, newDoubtNotification, doubtEscalationEmail } from "../../email/templates.js";
+import { env } from "../../config/env.js";
 import { getSettings, parseNotifyRecipients } from "../../settings/settingsService.js";
 import { finalText } from "../../responses/approvalService.js";
 import { whatsappEnabled } from "../../messaging/whatsappSend.js";
@@ -11,7 +12,8 @@ type Payload =
   | { type: "verify"; userId: string; token: string }
   | { type: "reset"; userId: string; token: string }
   | { type: "credential"; userId: string }
-  | { type: "newMessageNotify"; messageId: string };
+  | { type: "newMessageNotify"; messageId: string }
+  | { type: "escalation"; doubtId: string };
 
 // Lightweight doubt summary for the notification — no AI call. Short questions are
 // used as-is; long ones are trimmed to the first ~2 sentences (meaning preserved,
@@ -31,6 +33,14 @@ export function doubtSummary(body: string, hasAttachment: boolean): string {
 const fmtDate = (d: Date | null) =>
   d ? new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(d) : "—";
 
+// "30 December 2026 · 03:00 PM IST" — matches the admin/student IST display style.
+const fmtDateTimeIst = (d: Date | null): string => {
+  if (!d) return "—";
+  const date = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Kolkata" }).format(d);
+  const time = new Intl.DateTimeFormat("en-US", { hour: "2-digit", minute: "2-digit", hour12: true, timeZone: "Asia/Kolkata" }).format(d);
+  return `${date} · ${time} IST`;
+};
+
 export async function sendEmail(payloadRaw: unknown): Promise<void> {
   const payload = payloadRaw as Payload;
 
@@ -49,6 +59,49 @@ export async function sendEmail(payloadRaw: unknown): Promise<void> {
     const studentName = msg?.doubt.student.name?.trim() || "A student";
     const summary = doubtSummary(msg?.body ?? "", (msg?.attachments.length ?? 0) > 0);
     for (const to of recipients) await getEmailProvider().send(newDoubtNotification(to, studentName, summary));
+    return;
+  }
+
+  // One-time SLA escalation alert to the admin. The claim (escalationTriggeredAt)
+  // was set by slaSweep; here we send and record the outcome. Re-check deliveredAt
+  // so a doubt answered between claim and send is not escalated.
+  if (payload.type === "escalation") {
+    const doubt = await prisma.doubt.findUnique({
+      where: { id: payload.doubtId },
+      include: {
+        student: { select: { name: true, email: true } },
+        messages: { where: { sender: "STUDENT" }, orderBy: { createdAt: "asc" }, take: 1 },
+      },
+    });
+    if (!doubt) return;
+    if (doubt.deliveredAt) {
+      // Answered in the meantime — cancel silently, no reminder.
+      await prisma.doubt.update({ where: { id: doubt.id }, data: { escalationEmailStatus: null } });
+      return;
+    }
+    const { escalationRecipient } = await getSettings();
+    if (!escalationRecipient) return;
+    const message = doubtEscalationEmail(escalationRecipient, {
+      studentName: doubt.student.name?.trim() || "A student",
+      studentEmail: doubt.student.email,
+      question: doubt.messages[0]?.body ?? "(no question text)",
+      submittedIst: fmtDateTimeIst(doubt.createdAt),
+      deadlineIst: fmtDateTimeIst(doubt.responseDeadlineAt),
+      queueUrl: `${env.APP_URL}/admin/queue`,
+    });
+    try {
+      const res = await getEmailProvider().send(message);
+      await prisma.doubt.update({
+        where: { id: doubt.id },
+        data: { escalationEmailStatus: "SENT", escalationEmailMessageId: res.id ?? null, escalationError: null, escalationAttempts: { increment: 1 } },
+      });
+    } catch (err) {
+      await prisma.doubt.update({
+        where: { id: doubt.id },
+        data: { escalationEmailStatus: "FAILED", escalationError: (err instanceof Error ? err.message : String(err)).slice(0, 500), escalationAttempts: { increment: 1 } },
+      });
+      throw err; // retry with backoff
+    }
     return;
   }
 
