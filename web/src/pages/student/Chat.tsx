@@ -313,30 +313,44 @@ function isDelivered(status?: string, delivered?: string | null): boolean {
 }
 
 // Live countdown shown in the thread header, driven by the backend deadline so it is
-// identical across devices and survives refresh/logout.
+// identical across devices and survives refresh/logout. Styled as a prominent,
+// coloured status bar so students actually notice it.
 function CountdownBanner({ deadline, delivered, status }: { deadline?: string | null; delivered?: string | null; status?: string }) {
   const done = isDelivered(status, delivered);
   const now = useTick(!done && Boolean(deadline));
   if (!deadline) return null;
 
-  let text: string;
-  let tone: { bg: string; fg: string };
+  const remaining = done ? 0 : new Date(deadline).getTime() - now;
+  // Three states: answered (green), overdue (amber), counting down (brand).
+  let accent: string;
+  let icon: string;
+  let label: string;
+  let value: string | null;
   if (done) {
-    text = "Your question has been answered.";
-    tone = { bg: "color-mix(in srgb, #10b981 14%, var(--surface))", fg: "var(--text)" };
+    accent = "#10b981"; icon = "✓"; label = "Your question has been answered."; value = null;
+  } else if (remaining <= 0) {
+    accent = "#f59e0b"; icon = "⏳"; label = "Taking longer than expected — our team is on it."; value = null;
   } else {
-    const remaining = new Date(deadline).getTime() - now;
-    if (remaining <= 0) {
-      text = "Your question is taking longer than expected. Our team is working on it.";
-      tone = { bg: "color-mix(in srgb, #f59e0b 16%, var(--surface))", fg: "var(--text)" };
-    } else {
-      text = `Your answer is expected within: ${fmtRemaining(remaining)}`;
-      tone = { bg: "var(--surface-2)", fg: "var(--text)" };
-    }
+    accent = "var(--color-brand)"; icon = "⏳"; label = "Answer expected in"; value = fmtRemaining(remaining);
   }
+
   return (
-    <div className="px-4 py-2 text-center text-sm" style={{ borderBottom: "1px solid var(--border)", background: tone.bg, color: tone.fg }}>
-      {text}
+    <div
+      className="flex items-center justify-center gap-2 px-4 py-3 text-center text-[15px] font-medium"
+      style={{
+        borderBottom: `1px solid var(--border)`,
+        borderLeft: `4px solid ${accent}`,
+        background: `color-mix(in srgb, ${accent} 16%, var(--surface))`,
+        color: "var(--text)",
+      }}
+    >
+      <span aria-hidden className="text-lg leading-none">{icon}</span>
+      <span>{label}</span>
+      {value && (
+        <span className="rounded-lg px-2 py-0.5 font-semibold tabular-nums" style={{ background: accent, color: "#fff" }}>
+          {value}
+        </span>
+      )}
     </div>
   );
 }
