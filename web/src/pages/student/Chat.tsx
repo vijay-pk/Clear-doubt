@@ -45,7 +45,9 @@ export default function Chat() {
     <div className="mx-auto flex h-full max-w-5xl flex-col">
       <header className="flex items-center justify-between px-4 py-3" style={{ borderBottom: "1px solid var(--border)" }}>
         <div className="flex items-center gap-2">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[var(--color-brand)] text-sm font-bold text-white">A</div>
+          <div className="flex h-8 w-8 items-center justify-center overflow-hidden rounded-lg bg-white">
+            <img src="/logo.webp" alt="Adways Academy" className="h-6 w-6 object-contain" />
+          </div>
           <span className="font-semibold">Doubts</span>
         </div>
         <div className="flex items-center gap-3">
