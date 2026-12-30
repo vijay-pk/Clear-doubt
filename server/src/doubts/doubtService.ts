@@ -102,7 +102,31 @@ export async function addMessage(
   const message = await prisma.doubtMessage.create({
     data: { doubtId, sender: "STUDENT", kind: input.image ? "IMAGE" : "TEXT", body: body || "(photo question)" },
   });
-  await prisma.doubt.update({ where: { id: doubtId }, data: { status: "OPEN" } });
+
+  // A follow-up that arrives after the previous turn was already handled
+  // (answer delivered, or the doubt was answered/closed, or we were awaiting the
+  // student) starts a NEW response turn: give it a fresh deadline from this
+  // message, clear the delivered flag so the student countdown reappears, and
+  // reset the escalation claim so the new turn can escalate on its own.
+  const newTurn =
+    doubt.deliveredAt !== null ||
+    doubt.status === "ANSWERED" ||
+    doubt.status === "CLOSED" ||
+    doubt.status === "AWAITING_STUDENT";
+  await prisma.doubt.update({
+    where: { id: doubtId },
+    data: newTurn
+      ? {
+          status: "OPEN",
+          responseDeadlineAt: businessDeadline(message.createdAt),
+          deliveredAt: null,
+          escalationTriggeredAt: null,
+          escalationEmailStatus: null,
+          escalationEmailMessageId: null,
+          escalationError: null,
+        }
+      : { status: "OPEN" },
+  });
 
   if (input.image) {
     const att = await storeImage(studentId, input.image, message.id);

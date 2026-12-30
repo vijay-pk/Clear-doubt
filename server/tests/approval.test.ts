@@ -32,6 +32,36 @@ describe("mandatory approval workflow", () => {
     expect(draft.status).toBe("SENT");
   });
 
+  it("a follow-up after delivery starts a new turn: fresh deadline, delivered flag cleared", async () => {
+    const { a, csrf, doubtId, draftId } = await studentDoubt("a-reopen@test.local", "First question");
+    const { a: admin, csrf: acsrf } = await loginAsAdmin();
+    await admin.post(`/api/admin/drafts/${draftId}/approve`).set("X-CSRF-Token", acsrf).send({});
+    await runDueJobs();
+    const delivered = await prisma.doubt.findUniqueOrThrow({ where: { id: doubtId } });
+    expect(delivered.status).toBe("ANSWERED");
+    expect(delivered.deliveredAt).not.toBeNull();
+    const firstDeadline = delivered.responseDeadlineAt;
+
+    // Student asks a follow-up — the countdown must reappear for the new turn.
+    await a.post(`/api/doubts/${doubtId}/messages`).set("X-CSRF-Token", csrf).field("body", "A follow-up question");
+    const reopened = await prisma.doubt.findUniqueOrThrow({ where: { id: doubtId } });
+    expect(reopened.status).toBe("OPEN");
+    expect(reopened.deliveredAt).toBeNull();
+    expect(reopened.responseDeadlineAt).not.toBeNull();
+    expect(reopened.responseDeadlineAt!.getTime()).toBeGreaterThan(firstDeadline!.getTime());
+    expect(reopened.responseDeadlineAt!.getTime()).toBeGreaterThan(Date.now());
+    expect(reopened.escalationTriggeredAt).toBeNull();
+  });
+
+  it("consecutive messages while still awaiting do not push the deadline", async () => {
+    const { a, csrf, doubtId } = await studentDoubt("a-noreset@test.local", "Pending question");
+    const before = await prisma.doubt.findUniqueOrThrow({ where: { id: doubtId } });
+    await a.post(`/api/doubts/${doubtId}/messages`).set("X-CSRF-Token", csrf).field("body", "adding more detail");
+    const after = await prisma.doubt.findUniqueOrThrow({ where: { id: doubtId } });
+    expect(after.deliveredAt).toBeNull();
+    expect(after.responseDeadlineAt!.getTime()).toBe(before.responseDeadlineAt!.getTime());
+  });
+
   it("10. editing before approve sends the edited text", async () => {
     const { doubtId, draftId } = await studentDoubt("a10@test.local", "What is inflation?");
     const { a: admin, csrf } = await loginAsAdmin();
