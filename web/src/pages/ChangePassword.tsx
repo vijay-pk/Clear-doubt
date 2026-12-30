@@ -44,7 +44,9 @@ export default function ChangePassword() {
     <div className="flex min-h-full items-center justify-center px-4 py-10">
       <div className="w-full max-w-sm">
         <div className="mb-6 text-center">
-          <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-[var(--color-brand)] text-2xl font-bold text-white">A</div>
+          <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center overflow-hidden rounded-2xl bg-white">
+            <img src="/logo.webp" alt="Adways Academy" className="h-10 w-10 object-contain" />
+          </div>
           <h1 className="text-2xl font-semibold tracking-tight">Create your password</h1>
           {firstTime && (
             <p className="mt-1 text-sm" style={{ color: "var(--text-soft)" }}>

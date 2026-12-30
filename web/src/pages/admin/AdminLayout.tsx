@@ -44,7 +44,9 @@ export default function AdminLayout() {
     <div className="flex h-full flex-col md:flex-row">
       <aside className="hidden w-60 shrink-0 flex-col p-4 md:flex" style={{ borderRight: "1px solid var(--border)" }}>
         <div className="mb-6 flex items-center gap-2 px-2">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[var(--color-brand)] text-sm font-bold text-white">A</div>
+          <div className="flex h-8 w-8 items-center justify-center overflow-hidden rounded-lg bg-white">
+            <img src="/logo.webp" alt="Adways Academy" className="h-6 w-6 object-contain" />
+          </div>
           <span className="font-semibold">Adways Admin</span>
         </div>
         <nav className="flex-1 space-y-1">
@@ -73,7 +75,12 @@ export default function AdminLayout() {
 
       {/* Mobile top bar */}
       <header className="flex items-center justify-between px-4 py-3 md:hidden" style={{ borderBottom: "1px solid var(--border)" }}>
-        <span className="font-semibold">Adways Admin</span>
+        <div className="flex items-center gap-2">
+          <div className="flex h-8 w-8 items-center justify-center overflow-hidden rounded-lg bg-white">
+            <img src="/logo.webp" alt="Adways Academy" className="h-6 w-6 object-contain" />
+          </div>
+          <span className="font-semibold">Adways Admin</span>
+        </div>
         <div className="flex items-center">
           <Button variant="ghost" onClick={() => setAccountOpen(true)}>My account</Button>
           <Button variant="ghost" onClick={() => logout()}>Sign out</Button>
